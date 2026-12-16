@@ -1,0 +1,286 @@
+import XCTest
+@testable import GNative
+
+final class MailboxTreeTests: XCTestCase {
+    private func label(_ id: String, _ name: String, system: Bool = false, unread: Int = 0) -> GLabel {
+        GLabel(id: id, name: name, type: system ? "system" : "user", messagesUnread: unread)
+    }
+
+    func testInboxChildrenNestUnderInbox() {
+        let labels = [
+            label("INBOX", "INBOX", system: true, unread: 3),
+            label("SENT", "SENT", system: true),
+            label("L1", "INBOX/Family", unread: 2),
+            label("L2", "INBOX/Family/Kids"),
+            label("L3", "Inbox/Receipts"),
+            label("L4", "Work"),
+            label("L5", "Work/Projects/Apollo"),
+        ]
+        let tree = MailboxTreeBuilder.build(labels: labels, accountID: "a@x.com")
+        let inbox = tree.system.first { $0.labelID == "INBOX" }!
+        XCTAssertEqual(inbox.unread, 3)
+        XCTAssertEqual(inbox.children.map(\.name), ["Family", "Receipts"])
+        let family = inbox.children[0]
+        XCTAssertEqual(family.labelID, "L1")
+        XCTAssertEqual(family.path, "INBOX/Family")
+        XCTAssertEqual(family.unread, 2)
+        XCTAssertEqual(family.children.map(\.labelID), ["L2"])
+
+        XCTAssertEqual(tree.user.map(\.name), ["Work"])
+        let work = tree.user[0]
+        XCTAssertEqual(work.labelID, "L4")
+        // "Work/Projects" isn't a label itself: it's a placeholder you can't select.
+        let projects = work.children[0]
+        XCTAssertEqual(projects.name, "Projects")
+        XCTAssertNil(projects.labelID)
+        XCTAssertFalse(projects.isSelectable)
+        XCTAssertEqual(projects.children[0].labelID, "L5")
+        XCTAssertEqual(projects.children[0].path, "Work/Projects/Apollo")
+    }
+
+    func testSystemOrderAndHiddenImportant() {
+        let tree = MailboxTreeBuilder.build(labels: [], accountID: "a")
+        XCTAssertEqual(tree.system.map(\.labelID), ["INBOX", "STARRED", "DRAFT", "SENT", "ALL", "SPAM", "TRASH"])
+        let withImportant = MailboxTreeBuilder.build(labels: [], accountID: "a", hideImportant: false)
+        XCTAssertTrue(withImportant.system.contains { $0.labelID == "IMPORTANT" })
+    }
+
+    func testNodeIDsMatchMailboxRefs() {
+        let tree = MailboxTreeBuilder.build(labels: [label("L1", "INBOX/Family")], accountID: "a@x.com")
+        let family = tree.system[0].children[0]
+        XCTAssertEqual(family.id, MailboxRef(accountID: "a@x.com", labelID: "L1").stringValue)
+    }
+
+    func testLabelName() {
+        XCTAssertEqual(MailboxTreeBuilder.labelName(parentPath: "INBOX", name: "Family"), "INBOX/Family")
+        XCTAssertEqual(MailboxTreeBuilder.labelName(parentPath: nil, name: "Travel"), "Travel")
+    }
+}
+
+final class MoveRulesTests: XCTestCase {
+    func testInboxToFolderMoves() {
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: "L1"), .init(add: ["L1"], remove: ["INBOX"]))
+    }
+
+    func testFolderToFolderMoves() {
+        XCTAssertEqual(MoveRules.change(from: "L1", to: "L2"), .init(add: ["L2"], remove: ["L1"]))
+    }
+
+    func testOptionDragCopies() {
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: "L1", copy: true), .init(add: ["L1"], remove: []))
+    }
+
+    func testArchive() {
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: MailboxID.allMail), .init(add: [], remove: ["INBOX"]))
+        XCTAssertEqual(MoveRules.change(from: "L1", to: MailboxID.allMail), .init(add: [], remove: ["L1"]))
+    }
+
+    func testTrashAndSpam() {
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: "TRASH"), .init(add: ["TRASH"], remove: ["INBOX"]))
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: "SPAM"), .init(add: ["SPAM"], remove: ["INBOX"]))
+        XCTAssertEqual(MoveRules.change(from: "TRASH", to: "INBOX"), .init(add: ["INBOX"], remove: ["TRASH"]))
+    }
+
+    func testStarIsAdditiveAndSentIsNotADropTarget() {
+        XCTAssertEqual(MoveRules.change(from: "INBOX", to: "STARRED"), .init(add: ["STARRED"], remove: []))
+        XCTAssertNil(MoveRules.change(from: "INBOX", to: "SENT"))
+        XCTAssertNil(MoveRules.change(from: "INBOX", to: "INBOX"))
+    }
+
+    func testFromSearchResultsOnlyAdds() {
+        XCTAssertEqual(MoveRules.change(from: nil, to: "L1"), .init(add: ["L1"], remove: []))
+    }
+}
+
+final class MailFormatTests: XCTestCase {
+    func testAddressParsing() {
+        let list = AddressParser.parseList("\"Doe, Jane\" <jane@x.com>, bob@y.com; Zoë <zoe@z.com>")
+        XCTAssertEqual(list, [
+            EmailAddress(name: "Doe, Jane", email: "jane@x.com"),
+            EmailAddress(name: "", email: "bob@y.com"),
+            EmailAddress(name: "Zoë", email: "zoe@z.com"),
+        ])
+        XCTAssertEqual(list[0].initials, "DJ")
+    }
+
+    func testBase64URL() {
+        let data = Data([0xfb, 0xff, 0xfe, 0x01])
+        let s = data.base64URLEncodedString()
+        XCTAssertFalse(s.contains("+") || s.contains("/") || s.contains("="))
+        XCTAssertEqual(Data(base64URLEncoded: s), data)
+    }
+
+    func testEntities() {
+        XCTAssertEqual(HTMLEntities.decode("Tom &amp; Jerry&#39;s &lt;b&gt; &#x41;"), "Tom & Jerry's <b> A")
+        XCTAssertEqual(HTMLEntities.plainText(fromHTML: "<p>Hi<br>there</p><style>x{}</style>"), "Hi\nthere")
+    }
+
+    func testMIMEBuild() throws {
+        var m = OutgoingMessage(from: EmailAddress(name: "Zoë", email: "z@x.com"))
+        m.to = [EmailAddress(name: "Bob", email: "b@y.com")]
+        m.bcc = [EmailAddress(name: "", email: "secret@y.com")]
+        m.subject = "Héllo"
+        m.textBody = "Body"
+        m.htmlBody = "<p>Body</p>"
+        m.inReplyTo = "<abc@mail>"
+        m.attachments = [OutgoingAttachment(filename: "a.txt", mimeType: "text/plain", data: Data("hi".utf8))]
+        let raw = String(decoding: MIMEBuilder.build(m, boundarySeed: "SEED"), as: UTF8.self)
+        XCTAssertTrue(raw.contains("From: =?UTF-8?B?"))
+        XCTAssertTrue(raw.contains("To: Bob <b@y.com>\r\n"))
+        XCTAssertTrue(raw.contains("Bcc: secret@y.com\r\n"))
+        XCTAssertTrue(raw.contains("Subject: =?UTF-8?B?\(Data("Héllo".utf8).base64EncodedString())?="))
+        XCTAssertTrue(raw.contains("In-Reply-To: <abc@mail>"))
+        XCTAssertTrue(raw.contains("multipart/mixed; boundary=\"mixed_SEED\""))
+        XCTAssertTrue(raw.contains("multipart/alternative; boundary=\"alt_SEED\""))
+        XCTAssertTrue(raw.contains("filename=\"a.txt\""))
+        XCTAssertTrue(raw.hasSuffix("--mixed_SEED--\r\n"))
+    }
+
+    func testFilterQuery() {
+        let f = GFilter(criteria: .init(from: "boss@x.com", subject: "weekly report", hasAttachment: true))
+        XCTAssertEqual(f.searchQuery, "from:boss@x.com subject:(weekly report) has:attachment")
+    }
+}
+
+final class BatchCodecTests: XCTestCase {
+    func testDecodeResponse() {
+        let body = """
+        --batch_abc\r
+        Content-Type: application/http\r
+        Content-ID: <response-item-m1>\r
+        \r
+        HTTP/1.1 200 OK\r
+        Content-Type: application/json; charset=UTF-8\r
+        \r
+        {"id": "m1", "threadId": "t1", "labelIds": ["INBOX"]}\r
+        --batch_abc\r
+        Content-Type: application/http\r
+        Content-ID: <response-item-m2>\r
+        \r
+        HTTP/1.1 404 Not Found\r
+        Content-Type: application/json\r
+        \r
+        {"error": {"code": 404}}\r
+        --batch_abc--\r
+        """
+        let results = BatchCodec.decode(Data(body.utf8), boundary: "batch_abc")
+        XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(results[0].id, "m1")
+        XCTAssertEqual(results[0].status, 200)
+        let msg = try? JSONDecoder().decode(GMessage.self, from: results[0].body)
+        XCTAssertEqual(msg?.labelIds, ["INBOX"])
+        XCTAssertEqual(results[1].id, "m2")
+        XCTAssertEqual(results[1].status, 404)
+    }
+
+    func testEncode() {
+        let s = String(decoding: BatchCodec.encode([BatchItem(id: "x", path: "/gmail/v1/users/me/messages/x")], boundary: "B"), as: UTF8.self)
+        XCTAssertTrue(s.contains("Content-ID: <item-x>"))
+        XCTAssertTrue(s.contains("GET /gmail/v1/users/me/messages/x"))
+        XCTAssertTrue(s.hasSuffix("--B--\r\n"))
+    }
+}
+
+final class MessageParserTests: XCTestCase {
+    func testParsesAlternativeAndAttachments() {
+        func b64(_ s: String) -> String { Data(s.utf8).base64URLEncodedString() }
+        let latin1 = Data("Café".data(using: .isoLatin1)!).base64URLEncodedString()
+        let msg = GMessage(id: "m", threadId: "t", payload: GPart(
+            mimeType: "multipart/mixed",
+            headers: [GHeader(name: "Subject", value: "Hi")],
+            parts: [
+                GPart(partId: "0", mimeType: "multipart/alternative", parts: [
+                    GPart(partId: "0.0", mimeType: "text/plain",
+                          headers: [GHeader(name: "Content-Type", value: "text/plain; charset=\"ISO-8859-1\"")],
+                          body: GBody(data: latin1)),
+                    GPart(partId: "0.1", mimeType: "text/html",
+                          headers: [GHeader(name: "Content-Type", value: "text/html; charset=utf-8")],
+                          body: GBody(data: b64("<b>Hello</b><img src=\"cid:img1\">"))),
+                ]),
+                GPart(partId: "1", mimeType: "image/png", filename: "logo.png",
+                      headers: [GHeader(name: "Content-ID", value: "<img1>"), GHeader(name: "Content-Disposition", value: "inline")],
+                      body: GBody(attachmentId: "att1", size: 100)),
+                GPart(partId: "2", mimeType: "application/pdf", filename: "doc.pdf",
+                      headers: [GHeader(name: "Content-Disposition", value: "attachment; filename=doc.pdf")],
+                      body: GBody(attachmentId: "att2", size: 5000)),
+            ]))
+        let body = MessageParser.parse(msg)
+        XCTAssertEqual(body.text, "Café")
+        XCTAssertEqual(body.html, "<b>Hello</b><img src=\"cid:img1\">")
+        XCTAssertEqual(body.attachments.count, 2)
+        XCTAssertEqual(body.visibleAttachments.map(\.filename), ["doc.pdf"])
+        XCTAssertEqual(body.header("subject"), "Hi")
+    }
+
+    func testSummaryFromMetadata() {
+        let msg = GMessage(id: "m", threadId: "t", labelIds: ["INBOX", "UNREAD"], snippet: "It&#39;s here",
+                           internalDate: "1700000000000",
+                           payload: GPart(mimeType: "multipart/mixed", headers: [
+                               GHeader(name: "From", value: "\"Ann\" <ann@x.com>"),
+                               GHeader(name: "Subject", value: "Report"),
+                           ]))
+        let s = MessageSummary.from(msg, accountID: "me@x.com")
+        XCTAssertEqual(s.id, "me@x.com|m")
+        XCTAssertEqual(s.from, EmailAddress(name: "Ann", email: "ann@x.com"))
+        XCTAssertEqual(s.snippet, "It's here")
+        XCTAssertTrue(s.isUnread)
+        XCTAssertTrue(s.hasAttachment)
+        XCTAssertEqual(s.date.timeIntervalSince1970, 1_700_000_000)
+    }
+}
+
+final class MailStoreTests: XCTestCase {
+    private func makeStore() throws -> MailStore {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent("gnative-test-\(UUID().uuidString).sqlite").path
+        return try MailStore(accountID: "me@x.com", path: path)
+    }
+
+    private func summary(_ id: String, _ labels: Set<String>, minutesAgo: Double) -> MessageSummary {
+        MessageSummary(accountID: "me@x.com", messageID: id, threadID: id, date: Date().addingTimeInterval(-minutesAgo * 60),
+                       from: EmailAddress(name: "Ann", email: "ann@x.com"), to: "", cc: "", subject: "Subject \(id)",
+                       snippet: "snippet", labelIDs: labels, hasAttachment: false, rfcMessageID: "", references: "", size: 1)
+    }
+
+    func testMailboxQueriesAndModify() async throws {
+        let store = try makeStore()
+        await store.upsert([
+            summary("a", ["INBOX", "UNREAD"], minutesAgo: 1),
+            summary("b", ["INBOX"], minutesAgo: 2),
+            summary("c", ["L1"], minutesAgo: 3),
+            summary("d", ["TRASH"], minutesAgo: 4),
+        ])
+        var inbox = await store.messages(inMailbox: "INBOX", limit: 10).map(\.messageID)
+        XCTAssertEqual(inbox, ["a", "b"])
+        let all = await store.messages(inMailbox: MailboxID.allMail, limit: 10).map(\.messageID)
+        XCTAssertEqual(all, ["a", "b", "c"], "All Mail excludes Trash")
+
+        // Drag "a" from Inbox to L1.
+        let previous = await store.modify(ids: ["a"], add: ["L1"], remove: ["INBOX"])
+        inbox = await store.messages(inMailbox: "INBOX", limit: 10).map(\.messageID)
+        XCTAssertEqual(inbox, ["b"])
+        let l1 = await store.messages(inMailbox: "L1", limit: 10).map(\.messageID)
+        XCTAssertEqual(l1, ["a", "c"])
+
+        // Roll back (what happens if Gmail rejects the change).
+        await store.setLabels(previous)
+        inbox = await store.messages(inMailbox: "INBOX", limit: 10).map(\.messageID)
+        XCTAssertEqual(inbox, ["a", "b"])
+    }
+
+    func testLocalSearchAndBodies() async throws {
+        let store = try makeStore()
+        var zebra = summary("b", ["INBOX"], minutesAgo: 2)
+        zebra.subject = "Zebra crossing"
+        await store.upsert([summary("a", ["INBOX"], minutesAgo: 1), zebra])
+        let hits = await store.searchLocal("zebra cross", label: nil).map(\.messageID)
+        XCTAssertEqual(hits, ["b"])
+        let scoped = await store.searchLocal("zebra", label: "SPAM")
+        XCTAssertTrue(scoped.isEmpty)
+        await store.saveBody(MessageBody(html: "<p>x</p>", text: nil, attachments: [], headers: []), id: "a")
+        let body = await store.body("a")
+        XCTAssertEqual(body?.html, "<p>x</p>")
+        await store.delete(ids: ["a"])
+        let none = await store.body("a")
+        XCTAssertNil(none)
+    }
+}

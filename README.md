@@ -1,0 +1,89 @@
+# GNative
+
+A native macOS mail client for Gmail with a Mail.app-style interface. It talks to Gmail only through the Gmail API: History API sync, Gmail push through Cloud Pub/Sub, and Gmail search. It does not use IMAP.
+
+## Features
+
+- **Three-pane Mail layout.** Sidebar, message list and message viewer, with Mail-style rows, toolbar, swipe actions and keyboard shortcuts.
+- **Multiple accounts.** Each account has its own sidebar section. "All Inboxes", "All Starred", "All Drafts" and "All Sent" combine every account. Each account has its own tokens, cache and sync.
+- **Labels as nested folders.** `INBOX/Family` appears inside Inbox, and `Work/Clients/Acme` nests three levels deep. You can create, rename and delete folders, or drag one folder onto another to re-nest it. Children are renamed with their parent.
+- **Drag and drop.** Drag messages, or a whole selection, from the Inbox to a folder, or from one folder to another. Option-drag copies instead of moving. Dropping on Trash, Junk or All Mail deletes, marks as junk, or archives.
+- **Fast.** A local SQLite cache per account means mailboxes open instantly from disk.
+  - Metadata comes in through Gmail batch requests (50 per call, 4 in parallel).
+  - Label changes are applied from the History API without refetching messages.
+  - Actions show up at once and are rolled back if Gmail rejects them.
+  - Bodies of the visible messages are fetched in the background ahead of time.
+- **Push.** Gmail `watch` publishes to a Cloud Pub/Sub topic. The app long-polls a pull subscription, so new mail arrives within seconds. Polling is a fallback.
+- **Search.** Results from the local cache appear while you type, then Gmail's server-side search (with all Gmail operators) replaces them. You can search All Mailboxes or the Current Mailbox.
+- **Compose.** New message, Reply, Reply All and Forward (with the original attachments), with:
+  - send-as identities and signatures
+  - attachments by file picker or drag-and-drop
+  - Gmail drafts and address autocomplete
+- **Gmail settings in native UI** (Settings window, ⌘,):
+  - **Filters:** list, create, edit, duplicate and delete. Covers every criterion and action, including a match-count test, and you can create a filter from a message.
+  - **Labels:** nesting, colors, and show/hide in the label list.
+  - **Vacation responder**, with dates and contacts-only or domain-only options.
+  - **Signatures and display name** for each send-as identity.
+  - **IMAP and POP** settings. Forwarding settings are view-only, because Google allows changing them through the API only for domain-delegated service accounts.
+  - **Gmail display language.**
+
+## Setup
+
+1. Create a Google Cloud project, and enable the **Gmail API**. Also enable the **Cloud Pub/Sub API** if you want push.
+2. Configure the OAuth consent screen. As a "Testing" app, add your Gmail addresses as test users.
+3. Create an OAuth client ID of type **Desktop app**.
+4. Build and run the app, paste in the client ID and secret, and click **Sign In with Google**. Add more accounts from **File › Add Account…** or **Settings › Accounts › +**.
+5. Optional push: in **Settings › Push**, enter the project ID, choose the account that owns the project, and click **Enable Push**. GNative creates the topic, grants `gmail-api-push@system.gserviceaccount.com` publish rights, creates the subscription, and registers every account.
+
+Requested scopes: `gmail.modify`, `gmail.labels`, `gmail.settings.basic`, `pubsub`, `email`. Refresh tokens are stored in the macOS Keychain, one per account.
+
+## Building
+
+Requires Xcode 15+ and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```bash
+xcodegen generate
+xcodebuild -project GNative.xcodeproj -scheme GNative -configuration Release -derivedDataPath build build
+open build/Build/Products/Release/GNative.app
+```
+
+Run tests:
+
+```bash
+xcodebuild -project GNative.xcodeproj -scheme GNative -derivedDataPath build test
+```
+
+Try the UI with sample data and no Google account:
+
+```bash
+open build/Build/Products/Debug/GNative.app --args -demo
+```
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+|---|---|
+| New message | ⌘N |
+| Get all new mail | ⇧⌘N |
+| Reply / Reply All / Forward | ⌘R / ⇧⌘R / ⇧⌘F |
+| Send | ⇧⌘D |
+| Archive | ⌃⌘A |
+| Delete | ⌘⌫ |
+| Mark read/unread | ⇧⌘U |
+| Star | ⇧⌘L |
+| Junk | ⇧⌘J |
+| Go to Inbox, Starred, Drafts… | ⌘1–⌘7 |
+
+## Layout
+
+```
+GNative/
+  API/      Gmail + Pub/Sub REST clients, batch codec, models
+  Auth/     OAuth (PKCE + loopback redirect), Keychain
+  Store/    SQLite wrapper and per-account MailStore cache
+  Sync/     SyncEngine (History API, optimistic writes), PushManager
+  Model/    Message summaries, MIME parsing, mailbox tree and move rules
+  Mail/     Encoding helpers, address parsing, MIME builder
+  App/      App entry, MailModel (UI state), Account, compose drafts
+  UI/       Sidebar, message list, viewer, compose, Settings panes
+```
