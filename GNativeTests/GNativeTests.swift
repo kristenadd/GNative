@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import GNative
 
@@ -134,6 +135,43 @@ final class MailFormatTests: XCTestCase {
         XCTAssertTrue(raw.contains("multipart/alternative; boundary=\"alt_SEED\""))
         XCTAssertTrue(raw.contains("filename=\"a.txt\""))
         XCTAssertTrue(raw.hasSuffix("--mixed_SEED--\r\n"))
+    }
+
+    func testInlineImagesUseMultipartRelated() {
+        let image = InlineImage(filename: "cat.png", mimeType: "image/png", data: Data([1, 2, 3]),
+                                pixelWidth: 1000, pixelHeight: 500, displayWidth: 640)
+        var draft = ComposeDraft(accountID: "a@x.com", fromEmail: "a@x.com")
+        draft.to = "b@y.com"
+        draft.body = "Look:\n\(ComposeDraft.imageMarker)\nNice"
+        draft.inlineImages = [image]
+        draft.attachments = [OutgoingAttachment(filename: "a.txt", mimeType: "text/plain", data: Data("hi".utf8))]
+        let message = draft.outgoing(from: EmailAddress(name: "", email: "a@x.com"), signatureHTML: nil)
+        XCTAssertEqual(message.textBody, "Look:\n[image: cat.png]\nNice")
+        XCTAssertTrue(message.htmlBody?.contains("<img src=\"cid:\(image.contentID)\" width=\"640\"") ?? false)
+        XCTAssertEqual(image.displayHeight, 320)
+
+        let raw = String(decoding: MIMEBuilder.build(message, boundarySeed: "SEED"), as: UTF8.self)
+        XCTAssertTrue(raw.contains("multipart/mixed; boundary=\"mixed_SEED\""))
+        XCTAssertTrue(raw.contains("multipart/related; boundary=\"rel_SEED\""))
+        XCTAssertTrue(raw.contains("Content-ID: <\(image.contentID)>"))
+        XCTAssertTrue(raw.contains("Content-Disposition: inline; filename=\"cat.png\""))
+        // Related part (text + image) comes before the attachment.
+        XCTAssertLessThan(raw.range(of: "rel_SEED--")!.lowerBound, raw.range(of: "filename=\"a.txt\"")!.lowerBound)
+    }
+
+    func testImageResizerScalesToSize() throws {
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2000, pixelsHigh: 1000, bitsPerSample: 8,
+                                   samplesPerPixel: 3, hasAlpha: false, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        let jpeg = try XCTUnwrap(rep.representation(using: .jpeg, properties: [:]))
+        let medium = try XCTUnwrap(ImageResizer.inlineImage(from: jpeg, filename: "photo.heic", size: .medium))
+        XCTAssertEqual(medium.pixelWidth, 640)
+        XCTAssertEqual(medium.pixelHeight, 320)
+        XCTAssertEqual(medium.filename, "photo.jpg")
+        XCTAssertEqual(medium.mimeType, "image/jpeg")
+        let actual = try XCTUnwrap(ImageResizer.inlineImage(from: jpeg, filename: "photo.jpg", size: .actual))
+        XCTAssertEqual(actual.data, jpeg)
+        XCTAssertEqual(actual.displayWidth, 2000)
     }
 
     func testFilterQuery() {
@@ -286,6 +324,21 @@ final class MailStoreTests: XCTestCase {
 }
 
 final class QuotaTests: XCTestCase {
+    func testRateGatePacesBursts() {
+        let now = Date(timeIntervalSince1970: 1000)
+        var next = Date.distantPast
+        // A 125-unit batch fits in the burst allowance and goes at once.
+        XCTAssertEqual(RateGate.reserve(units: 125, now: now, nextFree: &next), now)
+        // Small requests still fit right after it.
+        XCTAssertEqual(RateGate.reserve(units: 5, now: now, nextFree: &next), now)
+        // Another big batch waits until the average is back under 100 units/s.
+        let start = RateGate.reserve(units: 125, now: now, nextFree: &next)
+        XCTAssertEqual(start.timeIntervalSince(now), 1.05, accuracy: 0.001)
+        // After a quiet spell the allowance is full again.
+        let later = now.addingTimeInterval(60)
+        XCTAssertEqual(RateGate.reserve(units: 125, now: later, nextFree: &next), later)
+    }
+
     func testAffectedLabelsForMarkRead() {
         // Read state changes every label's unread count on that message.
         let affected = SyncEngine.affectedLabels(add: [], remove: ["UNREAD"], messageLabels: [["INBOX", "UNREAD", "Label_5"]])

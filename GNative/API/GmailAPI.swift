@@ -95,7 +95,8 @@ final class GmailAPI: @unchecked Sendable {
     /// Returns found messages and the IDs that no longer exist.
     func batchGetMessages(ids: [String], format: MessageFormat) async throws -> (messages: [GMessage], missing: [String]) {
         guard !ids.isEmpty else { return ([], []) }
-        let chunks = ids.chunked(50)
+        // 25 messages = 125 units: one batch fits in the request pacer's burst allowance.
+        let chunks = ids.chunked(25)
         var found: [GMessage] = []
         var missing: [String] = []
         try await withThrowingTaskGroup(of: ([GMessage], [String]).self) { group in
@@ -117,7 +118,7 @@ final class GmailAPI: @unchecked Sendable {
                 }
                 return true
             }
-            for _ in 0..<2 { if !addNext() { break } }
+            _ = addNext()
             while let (msgs, gone) = try await group.next() {
                 found += msgs
                 missing += gone

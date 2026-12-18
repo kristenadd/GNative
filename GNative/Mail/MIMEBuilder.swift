@@ -13,6 +13,24 @@ struct OutgoingAttachment: Hashable, Codable, Sendable, Identifiable {
     }
 }
 
+/// An image embedded in the message body, referenced from the HTML as `cid:<contentID>`.
+struct InlineImage: Hashable, Sendable, Identifiable {
+    var id = UUID()
+    var filename: String
+    var mimeType: String
+    var data: Data
+    var pixelWidth: Int
+    var pixelHeight: Int
+    /// Width in CSS pixels the image is shown at in the message.
+    var displayWidth: Int
+
+    var contentID: String { "\(id.uuidString.lowercased())@gnative" }
+
+    var displayHeight: Int {
+        pixelWidth > 0 ? Int((Double(displayWidth) * Double(pixelHeight) / Double(pixelWidth)).rounded()) : displayWidth
+    }
+}
+
 struct OutgoingMessage: Sendable {
     var from: EmailAddress
     var to: [EmailAddress] = []
@@ -24,6 +42,7 @@ struct OutgoingMessage: Sendable {
     var inReplyTo: String?
     var references: String?
     var attachments: [OutgoingAttachment] = []
+    var inlineImages: [InlineImage] = []
 }
 
 /// Builds RFC 5322 / MIME messages suitable for `users.messages.send` (raw).
@@ -32,6 +51,7 @@ enum MIMEBuilder {
         let seed = boundarySeed.replacingOccurrences(of: "-", with: "")
         let mixed = "mixed_\(seed)"
         let alt = "alt_\(seed)"
+        let related = "rel_\(seed)"
         var out = ""
 
         func header(_ name: String, _ value: String?) {
@@ -49,13 +69,29 @@ enum MIMEBuilder {
         header("References", m.references)
         out += "MIME-Version: 1.0\r\n"
 
-        let alternative = alternativePart(text: m.textBody, html: m.htmlBody, boundary: alt)
+        var content = alternativePart(text: m.textBody, html: m.htmlBody, boundary: alt)
+        if !m.inlineImages.isEmpty {
+            // multipart/related keeps the images with the HTML that shows them.
+            var r = "Content-Type: multipart/related; boundary=\"\(related)\"\r\n\r\n"
+            r += "--\(related)\r\n" + content
+            for image in m.inlineImages {
+                let fname = quotedFilename(image.filename)
+                r += "\r\n--\(related)\r\n"
+                r += "Content-Type: \(image.mimeType); name=\(fname)\r\n"
+                r += "Content-Disposition: inline; filename=\(fname)\r\n"
+                r += "Content-ID: <\(image.contentID)>\r\n"
+                r += "Content-Transfer-Encoding: base64\r\n\r\n"
+                r += wrappedBase64(image.data)
+            }
+            r += "\r\n--\(related)--\r\n"
+            content = r
+        }
         if m.attachments.isEmpty {
-            out += alternative
+            out += content
         } else {
             out += "Content-Type: multipart/mixed; boundary=\"\(mixed)\"\r\n\r\n"
             out += "--\(mixed)\r\n"
-            out += alternative
+            out += content
             for a in m.attachments {
                 out += "\r\n--\(mixed)\r\n"
                 let fname = quotedFilename(a.filename)

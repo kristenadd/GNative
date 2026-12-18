@@ -80,7 +80,7 @@ final class GoogleClient: @unchecked Sendable {
         var forcedRefresh = false
         while true {
             var req = request
-            await gate.wait()
+            await gate.wait(units: units)
             await meter.record(units, what: attempt == 0 ? label : "\(label) (retry \(attempt))", priority: "-")
             let token = try await auth.validAccessToken(forceRefresh: forcedRefresh && attempt > 0)
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -153,19 +153,45 @@ final class GoogleClient: @unchecked Sendable {
 }
 
 /// Holds requests back while Google's rate limit is in effect.
+/// Paces one account's Gmail requests. Besides the 15,000 units per minute limit, Gmail
+/// throttles short bursts (roughly 250 units per second), so requests are spaced to an
+/// average of `unitsPerSecond` with room for a `burst`. `pause(for:)` holds everything
+/// while backing off from a rate-limit response.
 actor RateGate {
+    static let unitsPerSecond = 100.0
+    static let burst = 150.0
+
     private var until = Date.distantPast
+    /// Theoretical arrival time of the next request (generic cell rate algorithm).
+    private var nextFree = Date.distantPast
 
     func pause(for seconds: Double) {
         until = max(until, Date().addingTimeInterval(seconds))
     }
 
-    func wait() async {
+    func wait(units: Int = 0) async {
+        if units > 0 {
+            let start = Self.reserve(units: units, now: Date(), nextFree: &nextFree)
+            await sleep(until: start)
+        }
         while true {
             let remaining = until.timeIntervalSinceNow
             guard remaining > 0 else { return }
             try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
         }
+    }
+
+    /// Books `units` and returns when they may be sent.
+    static func reserve(units: Int, now: Date, nextFree: inout Date) -> Date {
+        let after = max(nextFree, now).addingTimeInterval(Double(units) / unitsPerSecond)
+        nextFree = after
+        return max(now, after.addingTimeInterval(-burst / unitsPerSecond))
+    }
+
+    private func sleep(until date: Date) async {
+        let delay = date.timeIntervalSinceNow
+        guard delay > 0 else { return }
+        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
     }
 }
 

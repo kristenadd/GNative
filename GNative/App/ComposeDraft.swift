@@ -23,6 +23,8 @@ struct ComposeDraft: Identifiable, Hashable {
     var inReplyTo: String?
     var references: String?
     var attachments: [OutgoingAttachment] = []
+    /// Images embedded in `body`, in order; each sits at a U+FFFC (object replacement) character.
+    var inlineImages: [InlineImage] = []
     var forwardedAttachments: [ForwardedAttachment] = []
     var gmailDraftID: String?
     var showCcBcc = false
@@ -30,6 +32,9 @@ struct ComposeDraft: Identifiable, Hashable {
     var isEmpty: Bool {
         to.isEmpty && cc.isEmpty && bcc.isEmpty && subject.isEmpty && body.isEmpty && attachments.isEmpty
     }
+
+    /// Marks where an inline image sits in `body`.
+    static let imageMarker = "\u{FFFC}"
 
     static func prefixed(_ subject: String, _ prefix: String) -> String {
         let lower = subject.lowercased()
@@ -39,9 +44,21 @@ struct ComposeDraft: Identifiable, Hashable {
 
     /// Builds the outgoing message, appending the signature and the quoted original.
     func outgoing(from sender: EmailAddress, signatureHTML: String?) -> OutgoingMessage {
-        var text = body
-        var html = "<div dir=\"ltr\">" + HTMLEntities.escape(body)
-            .replacingOccurrences(of: "\n", with: "<br>") + "</div>"
+        var text = ""
+        var html = "<div dir=\"ltr\">"
+        var images = inlineImages.makeIterator()
+        var embedded: [InlineImage] = []
+        let segments = body.components(separatedBy: Self.imageMarker)
+        for (index, segment) in segments.enumerated() {
+            text += segment
+            html += HTMLEntities.escape(segment).replacingOccurrences(of: "\n", with: "<br>")
+            guard index < segments.count - 1, let image = images.next() else { continue }
+            embedded.append(image)
+            text += "[image: \(image.filename)]"
+            html += "<img src=\"cid:\(image.contentID)\" width=\"\(image.displayWidth)\" "
+                + "alt=\"\(HTMLEntities.escape(image.filename))\" style=\"max-width:100%;height:auto\">"
+        }
+        html += "</div>"
 
         if let sig = signatureHTML, !sig.isEmpty {
             text += "\n\n-- \n" + HTMLEntities.plainText(fromHTML: sig)
@@ -60,7 +77,8 @@ struct ComposeDraft: Identifiable, Hashable {
             htmlBody: html,
             inReplyTo: inReplyTo,
             references: references,
-            attachments: attachments
+            attachments: attachments,
+            inlineImages: embedded
         )
     }
 }

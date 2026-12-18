@@ -13,6 +13,8 @@ struct ComposeView: View {
     @State private var showQuote = false
     @State private var importing = false
     @State private var confirmDiscard = false
+    @State private var pendingImages: PendingImageDrop?
+    @State private var editor = ComposeEditorController()
     @FocusState private var focus: Field?
 
     enum Field { case to, cc, bcc, subject, body }
@@ -29,7 +31,11 @@ struct ComposeView: View {
         .onAppear {
             draft = model.drafts[draftID]
             if draft == nil { return }
-            focus = (draft?.to.isEmpty ?? true) ? .to : .body
+            if draft?.to.isEmpty ?? true {
+                focus = .to
+            } else {
+                DispatchQueue.main.async { editor.focus() }
+            }
         }
         .onChange(of: draft) { if let draft { model.drafts[draftID] = draft } }
         .navigationTitle(title)
@@ -38,6 +44,17 @@ struct ComposeView: View {
         } message: { Text(error ?? "") }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { attach(urls) }
+        }
+        .sheet(item: $pendingImages) { drop in
+            ImageDropSheet(drop: drop) { images in
+                pendingImages = nil
+                editor.insert(images, at: drop.index)
+            } onAttach: { files in
+                pendingImages = nil
+                draft?.attachments += files
+            } onCancel: {
+                pendingImages = nil
+            }
         }
     }
 
@@ -91,12 +108,10 @@ struct ComposeView: View {
 
             Divider()
 
-            TextEditor(text: d.body)
-                .font(.system(size: 13))
-                .scrollContentBackground(.hidden)
-                .padding(10)
-                .focused($focus, equals: .body)
-                .frame(maxHeight: .infinity)
+            ComposeBodyEditor(text: d.body, images: d.inlineImages, controller: editor) { urls, index in
+                handleDrop(urls, at: index)
+            }
+            .frame(maxHeight: .infinity)
 
             if let sig = signature(d.wrappedValue), !sig.isEmpty {
                 Text(HTMLEntities.plainText(fromHTML: sig))
@@ -147,7 +162,7 @@ struct ComposeView: View {
         }
         .background(Color(nsColor: .textBackgroundColor))
         .dropDestination(for: URL.self) { urls, _ in
-            attach(urls)
+            handleDrop(urls, at: nil)
             return true
         }
         .toolbar {
@@ -216,6 +231,19 @@ struct ComposeView: View {
     private func signature(_ d: ComposeDraft) -> String? {
         let account = model.account(d.accountID)
         return account?.sendAs.first { $0.sendAsEmail.lowercased() == d.fromEmail.lowercased() }?.signature
+    }
+
+    /// Images ask whether to embed or attach; other files are attached.
+    private func handleDrop(_ urls: [URL], at index: Int?) {
+        let images = urls.filter(ImageResizer.isImage)
+        attach(urls.filter { !ImageResizer.isImage($0) })
+        let items = images.compactMap { url -> PendingImageDrop.Item? in
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return PendingImageDrop.Item(filename: url.lastPathComponent, data: data, thumbnail: NSImage(data: data))
+        }
+        if !items.isEmpty { pendingImages = PendingImageDrop(items: items, index: index) }
     }
 
     private func attach(_ urls: [URL]) {
