@@ -131,8 +131,21 @@ STAGING="$OUT/dmg"
 mkdir -p "$STAGING"
 ditto "$APP" "$STAGING/$APP_NAME.app"
 ln -s /Applications "$STAGING/Applications"
-hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGING" -fs HFS+ -format UDZO -ov "$DMG"
+rm -f "$DMG"
+# On recent macOS, `hdiutil create -srcfolder` writes images that hdiutil itself and notarytool
+# reject as corrupt, and hdiutil is deprecated. Use `diskutil image` where it exists.
+if diskutil image create from -h >/dev/null 2>&1; then
+    diskutil image create from --format UDZO --volumeName "$APP_NAME" "$STAGING" "$DMG" >/dev/null
+else
+    hdiutil create -quiet -volname "$APP_NAME" -srcfolder "$STAGING" -fs HFS+ -format UDZO -ov "$DMG"
+fi
 rm -rf "$STAGING"
+# Fail here, not at notarization, if the image doesn't open.
+if diskutil image info -h >/dev/null 2>&1; then
+    diskutil image info "$DMG" >/dev/null || fail "$DMG isn't a readable disk image"
+else
+    hdiutil imageinfo "$DMG" >/dev/null || fail "$DMG isn't a readable disk image"
+fi
 codesign --sign "$SIGNING_IDENTITY" --timestamp "$DMG"
 
 if [ "$SKIP_NOTARIZATION" != 1 ]; then
