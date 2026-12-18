@@ -15,6 +15,15 @@
 	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key><string></string>
 	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<!-- Sparkle updates: the newest GitHub release's appcast.xml, published by .github/workflows/release.yml. -->
+	<key>SUFeedURL</key><string>https://github.com/kristenadd/GNative/releases/latest/download/appcast.xml</string>
+	<!-- Public half of the EdDSA key in the release workflow's SPARKLE_PRIVATE_KEY secret. -->
+	<key>SUPublicEDKey</key><string>StMGQLCFWXnWTer9G481d7l5zZ2/36HSxhZlPWDBzjY=</string>
+	<!-- Only accept a signed feed, and check the download before unpacking it. -->
+	<key>SURequireSignedFeed</key><true/>
+	<key>SUVerifyUpdateBeforeExtraction</key><true/>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUScheduledCheckInterval</key><integer>86400</integer>
 	<key>GNativeOAuthClientID</key><string></string>
 	<key>GNativeOAuthClientSecret</key><string></string>
 	<key>UTExportedTypeDeclarations</key>

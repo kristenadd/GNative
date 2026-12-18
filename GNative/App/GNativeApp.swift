@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 struct GNativeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = MailModel()
+    private let updater = Updater.shared // starts Sparkle's scheduled update checks
 
     var body: some Scene {
         Window("GNative", id: "main") {
@@ -50,7 +51,12 @@ struct GNativeApp: App {
                 }
         }
         .defaultSize(width: 1280, height: 800)
-        .commands { MailCommands(model: model) }
+        .commands {
+            MailCommands(model: model)
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: updater)
+            }
+        }
 
         WindowGroup("New Message", id: "compose", for: UUID.self) { $id in
             if let id {
@@ -122,5 +128,14 @@ struct MailCommands: Commands {
     private func reply(all: Bool) {
         guard let key = single else { return }
         Task { if let id = await model.replyDraft(to: key, all: all) { openWindow(id: "compose", value: id) } }
+    }
+}
+
+struct CheckForUpdatesButton: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Button("Check for Updates…") { updater.checkForUpdates() }
+            .disabled(!updater.canCheckForUpdates)
     }
 }

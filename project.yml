@@ -17,12 +17,18 @@ settings:
     DEVELOPMENT_TEAM: B4H429V95D
     ENABLE_HARDENED_RUNTIME: YES
     SWIFT_STRICT_CONCURRENCY: minimal
+packages:
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    from: "2.11.0"
 targets:
   GNative:
     type: application
     platform: macOS
     sources:
       - path: GNative
+    dependencies:
+      - package: Sparkle
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gnative.mail

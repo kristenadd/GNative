@@ -214,6 +214,9 @@ struct GeneralSettings: View {
                 Toggle("Show Important mailbox", isOn: $showImportant)
                     .onChange(of: showImportant) { model.accounts.forEach { $0.rebuildTree() } }
             }
+            Section("Updates") {
+                UpdatesRow(updater: .shared)
+            }
             Section("Checking for mail") {
                 Picker("Check for new messages:", selection: $pollInterval) {
                     Text("Every minute").tag(60.0)
@@ -231,6 +234,21 @@ struct GeneralSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+struct UpdatesRow: View {
+    @ObservedObject var updater: Updater
+
+    var body: some View {
+        Toggle("Automatically check for updates", isOn: $updater.automaticallyChecks)
+        HStack {
+            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))")
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Check Now") { updater.checkForUpdates() }
+                .disabled(!updater.canCheckForUpdates)
+        }
     }
 }
 

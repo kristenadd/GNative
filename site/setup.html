@@ -26,7 +26,7 @@
     <div class="wrap narrow">
       <div class="eyebrow">Setup guide</div>
       <h1>Set up GNative</h1>
-      <p class="updated">About 10 minutes. You need a Mac with macOS 14 or later, Xcode, and a Google account.</p>
+      <p class="updated">About 10 minutes. You need a Mac with macOS 14 or later and a Google account.</p>
 
       <p>GNative signs in to Gmail with a Google OAuth client that <em>you</em> own. You create it once in Google Cloud Console, and every Gmail account you add uses it. Google doesn’t charge for it.</p>
       <p class="note">Google redesigns Cloud Console often. If a menu name below doesn’t match, look for the closest equivalent.</p>
@@ -59,12 +59,9 @@
           <p>Open <b>Clients › Create client</b>. Choose <b>Desktop app</b> as the application type, name it <code>GNative Mac</code>, and click <b>Create</b>. Then <b>Download JSON</b>, or copy the <b>Client ID</b> (ending in <code>.apps.googleusercontent.com</code>) and the <b>Client secret</b>. The secret may be shown only once.</p>
         </li>
         <li>
-          <h3>Build GNative</h3>
-          <p>You need Xcode and <a href="https://github.com/yonaskolb/XcodeGen">XcodeGen</a> (<code>brew install xcodegen</code>). From the GNative source folder:</p>
-<pre><code>xcodegen generate
-xcodebuild -project GNative.xcodeproj -scheme GNative \
-  -configuration Release -derivedDataPath build build
-cp -R build/Build/Products/Release/GNative.app /Applications/</code></pre>
+          <h3>Install GNative</h3>
+          <p><a href="https://github.com/kristenadd/GNative/releases/latest">Download the latest DMG</a>, open it, and drag GNative to Applications. It’s signed and notarized by Apple, and it keeps itself up to date (<b>GNative › Check for Updates…</b>).</p>
+          <p>Prefer to build it yourself? The <a href="https://github.com/kristenadd/GNative">source code</a> is on GitHub, with build steps in the README.</p>
         </li>
         <li>
           <h3>Sign in</h3>
@@ -109,7 +106,7 @@ cp -R build/Build/Products/Release/GNative.app /Applications/</code></pre>
   <footer>
     <div class="wrap">
       <span>© 2026 GNative. Gmail is a trademark of Google LLC. GNative is not affiliated with or endorsed by Google.</span>
-      <span class="links"><a href="/setup">Setup</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+      <span class="links"><a href="/setup">Setup</a><a href="https://github.com/kristenadd/GNative">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
     </div>
   </footer>
 </body>
