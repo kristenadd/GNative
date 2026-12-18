@@ -87,7 +87,7 @@ struct LabelsSettings: View {
                 Task {
                     do {
                         _ = try await account.api.patchLabel(id: id, .init(labelListVisibility: show ? "labelShow" : "labelHide"))
-                        try await account.engine.refreshLabels(force: true)
+                        try await account.engine.refreshLabels()
                     } catch { self.error = error.localizedDescription }
                 }
             }
@@ -99,7 +99,7 @@ struct LabelsSettings: View {
         do {
             let color = c.map { GLabel.LabelColor(textColor: $0.fg, backgroundColor: $0.bg) }
             _ = try await account.api.patchLabel(id: id, .init(color: color ?? GLabel.LabelColor(textColor: nil, backgroundColor: nil)))
-            try await account.engine.refreshLabels(force: true)
+            try await account.engine.refreshLabels()
             error = nil
         } catch {
             self.error = error.localizedDescription

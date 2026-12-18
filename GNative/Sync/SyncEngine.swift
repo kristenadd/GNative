@@ -18,7 +18,9 @@ actor SyncEngine {
     private var onChange: (@Sendable (SyncChange) async -> Void)?
     private var incrementalRunning = false
     private var incrementalPending = false
-    private var lastCountsRefresh = Date.distantPast
+    /// Labels whose counts changed and will be re-read together after a short pause.
+    private var pendingCountLabels = Set<String>()
+    private var countRefreshTask: Task<Void, Never>?
 
     /// Demo/offline mode: changes stay local and nothing talks to Google.
     private(set) var offline = false
@@ -53,24 +55,87 @@ actor SyncEngine {
         try await refreshLabels(force: true)
     }
 
+    /// Re-reads the label list (1 quota unit). Message counts need one request per label, so
+    /// `force` re-reads every label's counts (only at launch); otherwise only labels that have
+    /// none yet, such as one just created, are read.
     func refreshLabels(force: Bool = false) async throws {
         if offline {
             await store.saveLabels(await store.labelsWithLocalCounts())
             await notify(SyncChange(labelsChanged: true))
             return
         }
-        guard force || Date().timeIntervalSince(lastCountsRefresh) > 5 else { return }
-        lastCountsRefresh = Date()
         let basic = try await api.labels()
-        let wanted = basic.filter { !$0.id.hasPrefix("CATEGORY_") && $0.id != "CHAT" }
-        let detailed = try await api.labelsWithCounts(ids: wanted.map(\.id))
-        let byID = Dictionary(detailed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let merged = basic.map { byID[$0.id] ?? $0 }
         let old = await store.labels()
+        let oldByID = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let countable = basic.filter { Self.hasCounts($0.id) }
+        let needCounts = force ? countable.map(\.id) : countable.filter { oldByID[$0.id]?.messagesTotal == nil }.map(\.id)
+        let detailed = needCounts.isEmpty ? [] : try await api.labelsWithCounts(ids: needCounts)
+        let byID = Dictionary(detailed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let merged = basic.map { label -> GLabel in
+            if let fresh = byID[label.id] { return fresh }
+            var l = label
+            if let prior = oldByID[label.id] {
+                l.messagesTotal = prior.messagesTotal
+                l.messagesUnread = prior.messagesUnread
+                l.threadsTotal = prior.threadsTotal
+                l.threadsUnread = prior.threadsUnread
+            }
+            return l
+        }
         if Set(old) != Set(merged) {
             await store.saveLabels(merged)
             await notify(SyncChange(labelsChanged: true))
         }
+    }
+
+    private static func hasCounts(_ id: String) -> Bool {
+        !id.hasPrefix("CATEGORY_") && id != "CHAT" && id != MailboxID.allMail
+    }
+
+    /// Queues a count refresh for just these labels. Changes within ~1.5 s share one batch request,
+    /// which costs 1 quota unit per label instead of re-reading all of them.
+    func scheduleCountRefresh(_ ids: Set<String>) {
+        let ids = ids.filter(Self.hasCounts)
+        guard !offline, !ids.isEmpty else { return }
+        pendingCountLabels.formUnion(ids)
+        guard countRefreshTask == nil else { return }
+        countRefreshTask = Task {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            await self.flushCountRefresh()
+        }
+    }
+
+    private func flushCountRefresh() async {
+        let ids = pendingCountLabels
+        pendingCountLabels = []
+        countRefreshTask = nil
+        guard !ids.isEmpty else { return }
+        let old = await store.labels()
+        let known = Set(old.map(\.id))
+        if !ids.isSubset(of: known) {
+            // A label we haven't seen (made in Gmail on the web, or by a filter): re-read the list too.
+            try? await refreshLabels()
+        }
+        guard let fresh = try? await api.labelsWithCounts(ids: Array(ids)), !fresh.isEmpty else { return }
+        let byID = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let current = await store.labels()
+        let merged = current.map { byID[$0.id] ?? $0 }
+        if merged != current {
+            await store.saveLabels(merged)
+            await notify(SyncChange(labelsChanged: true))
+        }
+    }
+
+    /// Labels whose counts a change can affect: the labels added or removed, and when read state
+    /// changes, every label the messages carry (each label has its own unread count).
+    static func affectedLabels(add: some Sequence<String>, remove: some Sequence<String>,
+                                       messageLabels: [Set<String>]) -> Set<String> {
+        var out = Set(add).union(remove)
+        if out.contains("UNREAD") || out.contains("TRASH") || out.contains("SPAM") {
+            for labels in messageLabels { out.formUnion(labels) }
+        }
+        out.remove("UNREAD")
+        return out
     }
 
     // MARK: Mailbox pages
@@ -217,7 +282,11 @@ actor SyncEngine {
         } while pageToken != nil
 
         touched.subtract(deleted)
-        if !deleted.isEmpty { await store.delete(ids: Array(deleted)) }
+        var affected = Set<String>()
+        if !deleted.isEmpty {
+            for labels in await store.labelSets(ids: Array(deleted)).values { affected.formUnion(labels) }
+            await store.delete(ids: Array(deleted))
+        }
 
         let known = await store.labelSets(ids: Array(touched))
         let unknown = touched.filter { known[$0] == nil }
@@ -228,6 +297,7 @@ actor SyncEngine {
         for (id, labels) in known {
             guard let delta = labelDeltas[id], !added.contains(id) else { continue }
             updates[id] = labels.union(delta.add).subtracting(delta.remove)
+            affected.formUnion(Self.affectedLabels(add: delta.add, remove: delta.remove, messageLabels: [labels]))
         }
         if !updates.isEmpty { await store.setLabels(updates) }
 
@@ -235,6 +305,7 @@ actor SyncEngine {
         if !unknown.isEmpty {
             let (msgs, missing) = try await api.batchGetMessages(ids: Array(unknown), format: .metadata)
             let summaries = msgs.map { MessageSummary.from($0, accountID: accountID) }
+            for m in summaries { affected.formUnion(m.labelIDs) }
             await store.upsert(summaries)
             await store.delete(ids: missing)
             newInbox = summaries.filter { added.contains($0.messageID) && $0.labelIDs.contains("INBOX") && $0.isUnread }
@@ -243,7 +314,7 @@ actor SyncEngine {
 
         let changed = !touched.isEmpty || !deleted.isEmpty
         if changed {
-            try? await refreshLabels(force: true)
+            scheduleCountRefresh(affected)
             await notify(SyncChange(messagesChanged: true, newInboxMessages: newInbox))
         }
     }
@@ -266,7 +337,7 @@ actor SyncEngine {
         if offline { try? await refreshLabels(force: true); return }
         do {
             try await api.batchModify(ids: ids, add: add, remove: remove)
-            try? await refreshLabels(force: true)
+            scheduleCountRefresh(Self.affectedLabels(add: add, remove: remove, messageLabels: Array(previous.values)))
         } catch where error.isCancellation {
             // The request may already have reached Gmail, so a rollback could be wrong.
             // Keep the optimistic state and let the next history sync reconcile it.

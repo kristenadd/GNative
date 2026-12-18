@@ -120,6 +120,7 @@ final class MailModel {
         } catch where error.isCancellation {
         } catch {
             account.lastError = error.localizedDescription
+            GmailQuota.log.error("Sync failed: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -485,7 +486,7 @@ final class MailModel {
         let full = MailboxTreeBuilder.labelName(parentPath: parentPath, name: name.trimmingCharacters(in: .whitespaces))
         do {
             _ = try await account.api.createLabel(name: full)
-            try await account.engine.refreshLabels(force: true)
+            try await account.engine.refreshLabels()
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -519,10 +520,10 @@ final class MailModel {
                 let suffix = label.name.dropFirst(oldPath.count)
                 _ = try await account.api.patchLabel(id: label.id, .init(name: newPath + suffix))
             }
-            try await account.engine.refreshLabels(force: true)
+            try await account.engine.refreshLabels()
         } catch {
             errorMessage = error.localizedDescription
-            try? await account.engine.refreshLabels(force: true)
+            try? await account.engine.refreshLabels()
         }
     }
 
@@ -537,7 +538,7 @@ final class MailModel {
             if selectedMailbox?.accountID == account.id, affected.contains(where: { $0.id == selectedMailbox?.labelID }) {
                 selectedMailbox = MailboxRef(accountID: account.id, labelID: "INBOX")
             }
-            try await account.engine.refreshLabels(force: true)
+            try await account.engine.refreshLabels()
         } catch {
             errorMessage = error.localizedDescription
         }

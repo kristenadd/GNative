@@ -34,7 +34,7 @@ final class Account: Identifiable {
     init(email: String, auth: GoogleAuth? = nil, storePath: String? = nil, offline: Bool = false) throws {
         id = email
         self.auth = auth ?? GoogleAuth(accountEmail: email)
-        client = GoogleClient(auth: self.auth)
+        client = GoogleClient(auth: self.auth, accountLabel: email)
         api = GmailAPI(client: client)
         pubsub = PubSubAPI(client: client)
         store = try MailStore(accountID: email, path: storePath)

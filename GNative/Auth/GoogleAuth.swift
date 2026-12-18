@@ -60,7 +60,8 @@ private struct TokenResponse: Decodable {
 actor GoogleAuth {
     private var accessToken: String?
     private var expiry = Date.distantPast
-    private var refreshTask: Task<String, Error>?
+    /// The token refresh in flight, shared by every caller that needs a token meanwhile.
+    private var refreshTask: Task<(token: String, lifetime: Double), Error>?
     private var refreshToken: String?
     private var loadedFromKeychain = false
 
@@ -158,9 +159,9 @@ actor GoogleAuth {
 
     func validAccessToken(forceRefresh: Bool = false) async throws -> String {
         if !forceRefresh, let token = accessToken, Date() < expiry { return token }
-        if let task = refreshTask { return try await task.value }
+        if let task = refreshTask { return try await task.value.token }
         guard let refresh = loadRefreshToken() else { throw AuthError.notSignedIn }
-        let task = Task<String, Error> {
+        let task = Task<(token: String, lifetime: Double), Error> {
             var params = [
                 "refresh_token": refresh,
                 "client_id": OAuthConfig.clientID,
@@ -168,17 +169,15 @@ actor GoogleAuth {
             ]
             if !OAuthConfig.clientSecret.isEmpty { params["client_secret"] = OAuthConfig.clientSecret }
             let token = try await Self.tokenRequest(params)
-            return token.access_token + "\n" + String(token.expires_in ?? 3600)
+            return (token.access_token, token.expires_in ?? 3600)
         }
         refreshTask = task
         defer { refreshTask = nil }
         do {
-            let packed = try await task.value
-            let pieces = packed.split(separator: "\n")
-            let token = String(pieces[0])
-            accessToken = token
-            expiry = Date().addingTimeInterval((Double(pieces.last ?? "3600") ?? 3600) - 120)
-            return token
+            let result = try await task.value
+            accessToken = result.token
+            expiry = Date().addingTimeInterval(result.lifetime - 120)
+            return result.token
         } catch AuthError.tokenExchange(let message) where message.contains("invalid_grant") {
             Keychain.delete(refreshAccount)
             refreshToken = nil

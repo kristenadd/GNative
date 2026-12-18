@@ -32,7 +32,7 @@ final class GmailAPI: @unchecked Sendable {
     /// Fetches full label resources (with counts) for many labels in one batch.
     func labelsWithCounts(ids: [String]) async throws -> [GLabel] {
         var out: [GLabel] = []
-        for chunk in ids.chunked(50) {
+        for chunk in ids.chunked(25) {
             let items = chunk.enumerated().map { i, id in
                 BatchItem(id: String(i), path: "/gmail/v1/users/me/labels/\(id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id)")
             }
@@ -117,7 +117,7 @@ final class GmailAPI: @unchecked Sendable {
                 }
                 return true
             }
-            for _ in 0..<4 { if !addNext() { break } }
+            for _ in 0..<2 { if !addNext() { break } }
             while let (msgs, gone) = try await group.next() {
                 found += msgs
                 missing += gone

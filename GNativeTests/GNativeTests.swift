@@ -284,3 +284,37 @@ final class MailStoreTests: XCTestCase {
         XCTAssertNil(none)
     }
 }
+
+final class QuotaTests: XCTestCase {
+    func testAffectedLabelsForMarkRead() {
+        // Read state changes every label's unread count on that message.
+        let affected = SyncEngine.affectedLabels(add: [], remove: ["UNREAD"], messageLabels: [["INBOX", "UNREAD", "Label_5"]])
+        XCTAssertEqual(affected, ["INBOX", "Label_5"])
+    }
+
+    func testAffectedLabelsForArchiveAndMove() {
+        XCTAssertEqual(SyncEngine.affectedLabels(add: [], remove: ["INBOX"], messageLabels: [["INBOX", "Label_5"]]), ["INBOX"])
+        XCTAssertEqual(SyncEngine.affectedLabels(add: ["Label_9"], remove: ["INBOX"], messageLabels: [["INBOX"]]), ["INBOX", "Label_9"])
+    }
+
+    func testAffectedLabelsForTrash() {
+        let affected = SyncEngine.affectedLabels(add: ["TRASH"], remove: [], messageLabels: [["INBOX", "Label_2"], ["Label_3"]])
+        XCTAssertEqual(affected, ["TRASH", "INBOX", "Label_2", "Label_3"])
+    }
+
+    func testRateLimitDetection() {
+        let quota = #"{"error":{"code":403,"message":"Quota exceeded for quota metric 'Total Query Cost' and limit 'Units per minute per user'","errors":[{"reason":"rateLimitExceeded"}]}}"#
+        XCTAssertTrue(APIError.isRateLimit(status: 403, body: quota))
+        XCTAssertTrue(APIError.isRateLimit(status: 429, body: ""))
+        XCTAssertFalse(APIError.isRateLimit(status: 403, body: #"{"error":{"code":403,"message":"Request had insufficient authentication scopes."}}"#))
+        XCTAssertFalse(APIError.isRateLimit(status: 404, body: "quota exceeded"))
+    }
+
+    func testQuotaCosts() {
+        XCTAssertEqual(GmailQuota.units(method: "POST", path: "/gmail/v1/users/me/messages/batchModify"), 50)
+        XCTAssertEqual(GmailQuota.units(method: "GET", path: "/gmail/v1/users/me/labels/Label_1"), 1)
+        XCTAssertEqual(GmailQuota.units(method: "GET", path: "/gmail/v1/users/me/history"), 2)
+        XCTAssertEqual(GmailQuota.units(method: "PUT", path: "/v1/projects/p/topics/t"), 0)
+        XCTAssertEqual(GmailQuota.endpoint(method: "get", path: "/gmail/v1/users/me/messages/18c0f2a9b7d3e1f0?format=full"), "GET /gmail/v1/users/me/messages/:id")
+    }
+}

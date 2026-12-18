@@ -16,8 +16,23 @@ enum APIError: LocalizedError {
 
     var status: Int? { if case .http(let code, _, _) = self { return code }; return nil }
 
+    /// Google's per-user rate limit (429, or 403 with a quota reason).
+    var isRateLimit: Bool {
+        guard case .http(let code, let body, _) = self else { return false }
+        return Self.isRateLimit(status: code, body: body)
+    }
+
+    static func isRateLimit(status: Int, body: String) -> Bool {
+        if status == 429 { return true }
+        guard status == 403 else { return false }
+        let b = body.lowercased()
+        return b.contains("ratelimitexceeded") || b.contains("quota exceeded") || b.contains("rate_limit_exceeded")
+    }
+
     var errorDescription: String? {
         switch self {
+        case .http(let code, let body, let request) where Self.isRateLimit(status: code, body: body):
+            return "Gmail is limiting how fast GNative can make changes right now. Wait a minute and try again. (\(code), \(request))"
         case .http(let code, let body, let request):
             let suffix = request.isEmpty ? "" : " (\(request))"
             if let data = body.data(using: .utf8),
@@ -35,9 +50,14 @@ enum APIError: LocalizedError {
 final class GoogleClient: @unchecked Sendable {
     let auth: GoogleAuth
     let session: URLSession
+    let meter: QuotaMeter
+    /// When Google rate-limits this account, every request waits until this time, not just the one
+    /// that was refused, so the app doesn't keep spending quota while it's exhausted.
+    private let gate = RateGate()
 
-    init(auth: GoogleAuth) {
+    init(auth: GoogleAuth, accountLabel: String = "account") {
         self.auth = auth
+        meter = QuotaMeter(account: accountLabel)
         let config = URLSessionConfiguration.default
         config.httpMaximumConnectionsPerHost = 8
         config.timeoutIntervalForRequest = 60
@@ -51,11 +71,17 @@ final class GoogleClient: @unchecked Sendable {
         return e
     }()
 
-    func data(_ request: URLRequest, retries: Int = 4) async throws -> (Data, HTTPURLResponse) {
+    func data(_ request: URLRequest, retries: Int = 4, quotaUnits: Int? = nil, quotaLabel: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        let path = request.url?.path ?? ""
+        let method = request.httpMethod ?? "GET"
+        let units = quotaUnits ?? GmailQuota.units(method: method, path: path)
+        let label = quotaLabel ?? GmailQuota.endpoint(method: method, path: path)
         var attempt = 0
         var forcedRefresh = false
         while true {
             var req = request
+            await gate.wait()
+            await meter.record(units, what: attempt == 0 ? label : "\(label) (retry \(attempt))", priority: "-")
             let token = try await auth.validAccessToken(forceRefresh: forcedRefresh && attempt > 0)
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             req.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
@@ -63,11 +89,16 @@ final class GoogleClient: @unchecked Sendable {
             do {
                 (data, response) = try await session.data(for: req)
             } catch let e as URLError where [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(e.code) && attempt < retries {
+                GmailQuota.log.notice("Network error \(e.code.rawValue, privacy: .public) on \(label, privacy: .public); retrying")
                 attempt += 1
                 try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(attempt)) * 250_000_000))
                 continue
             }
             guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+            let rateLimited = APIError.isRateLimit(status: http.statusCode, body: String(decoding: data, as: UTF8.self))
+            if !(200..<300).contains(http.statusCode) {
+                GmailQuota.log.notice("HTTP \(http.statusCode, privacy: .public) from \(label, privacy: .public)\(rateLimited ? " (rate limit)" : "", privacy: .public)")
+            }
             switch http.statusCode {
             case 200..<300:
                 return (data, http)
@@ -75,7 +106,17 @@ final class GoogleClient: @unchecked Sendable {
                 forcedRefresh = true
                 attempt += 1
                 continue
-            case 429, 500, 502, 503, 504:
+            case _ where rateLimited:
+                // Gmail's quota is per minute: back off 4, 8, 16, 32, 60 s, pausing all requests.
+                if attempt < max(retries, 5) {
+                    attempt += 1
+                    let delay = min(pow(2.0, Double(attempt + 1)), 60) + Double.random(in: 0...1)
+                    GmailQuota.log.notice("Rate limited (\(http.statusCode, privacy: .public)) on \(label, privacy: .public); pausing requests \(Int(delay)) s")
+                    await gate.pause(for: delay)
+                    continue
+                }
+                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self), request: Self.describe(req))
+            case 500, 502, 503, 504:
                 if attempt < retries {
                     attempt += 1
                     let jitter = Double.random(in: 0...0.3)
@@ -83,10 +124,6 @@ final class GoogleClient: @unchecked Sendable {
                     continue
                 }
                 throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self), request: Self.describe(req))
-            case 403 where String(decoding: data, as: UTF8.self).contains("rateLimitExceeded") && attempt < retries:
-                attempt += 1
-                try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(attempt)) * 1_000_000_000))
-                continue
             default:
                 throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self), request: Self.describe(req))
             }
@@ -112,6 +149,23 @@ final class GoogleClient: @unchecked Sendable {
             return EmptyResponse() as! T
         }
         return try JSONDecoder().decode(T.self, from: data.isEmpty ? Data("{}".utf8) : data)
+    }
+}
+
+/// Holds requests back while Google's rate limit is in effect.
+actor RateGate {
+    private var until = Date.distantPast
+
+    func pause(for seconds: Double) {
+        until = max(until, Date().addingTimeInterval(seconds))
+    }
+
+    func wait() async {
+        while true {
+            let remaining = until.timeIntervalSinceNow
+            guard remaining > 0 else { return }
+            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+        }
     }
 }
 
@@ -189,13 +243,15 @@ extension GoogleClient {
             req.httpMethod = "POST"
             req.setValue("multipart/mixed; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
             req.httpBody = BatchCodec.encode(pending, boundary: boundary)
-            let (data, http) = try await self.data(req)
+            let batchUnits = pending.reduce(0) { $0 + GmailQuota.units(method: $1.method, path: $1.path) }
+            let kinds = Set(pending.map { GmailQuota.endpoint(method: $0.method, path: $0.path) }).sorted().joined(separator: ", ")
+            let (data, http) = try await self.data(req, quotaUnits: batchUnits, quotaLabel: "batch[\(pending.count)] \(kinds)")
             let contentType = http.value(forHTTPHeaderField: "Content-Type") ?? ""
             guard let respBoundary = MIMEHeader.parameter("boundary", in: contentType) else { throw APIError.invalidResponse }
             var retry: [BatchItem] = []
             let byID = Dictionary(uniqueKeysWithValues: pending.map { ($0.id, $0) })
             for r in BatchCodec.decode(data, boundary: respBoundary) {
-                if (r.status == 429 || r.status >= 500 || (r.status == 403 && String(decoding: r.body, as: UTF8.self).contains("rateLimit"))),
+                if (r.status >= 500 || APIError.isRateLimit(status: r.status, body: String(decoding: r.body, as: UTF8.self))),
                    attempt < 5, let item = byID[r.id] {
                     retry.append(item)
                 } else {
@@ -205,7 +261,8 @@ extension GoogleClient {
             pending = retry
             if !pending.isEmpty {
                 attempt += 1
-                try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(attempt)) * 400_000_000))
+                // Sub-requests refused for running too many at once: retry just those, after a pause.
+                try await Task.sleep(nanoseconds: UInt64(min(pow(2.0, Double(attempt)), 30) * 1_000_000_000))
             }
         }
         return out
