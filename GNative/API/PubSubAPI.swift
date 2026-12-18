@@ -40,7 +40,8 @@ final class PubSubAPI: @unchecked Sendable {
             let _: EmptyResponse = try await client.json("PUT", base.appendingPathComponent(topicPath), body: TopicBody())
         } catch let e as APIError where e.status == 409 {}
 
-        var policy: Policy = try await client.json("POST", URL(string: base.absoluteString + topicPath + ":getIamPolicy")!, body: TopicBody())
+        // getIamPolicy is a GET in Pub/Sub v1; POST returns 404.
+        var policy: Policy = try await client.json("GET", URL(string: base.absoluteString + topicPath + ":getIamPolicy")!)
         var bindings = policy.bindings ?? []
         if let i = bindings.firstIndex(where: { $0.role == "roles/pubsub.publisher" }) {
             if !bindings[i].members.contains(Self.gmailPushServiceAccount) {

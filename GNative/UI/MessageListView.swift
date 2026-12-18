@@ -35,6 +35,8 @@ struct MessageListView: View {
         }
         .listStyle(.inset)
         .alternatingRowBackgrounds(.disabled)
+        // Delete / Forward Delete archive the selection (⌘⌫ still moves it to Trash).
+        .onDeleteCommand { model.archive() }
         .contextMenu(forSelectionType: String.self) { keys in
             MessageContextMenu(keys: Array(keys))
         } primaryAction: { keys in

@@ -41,6 +41,8 @@ struct GNativeApp: App {
                         }
                         NSApp.activate(ignoringOtherApps: true)
                     }
+                    // Unit tests launch the app as their host; don't touch real accounts then.
+                    guard NSClassFromString("XCTestCase") == nil else { return }
                     await model.start()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in

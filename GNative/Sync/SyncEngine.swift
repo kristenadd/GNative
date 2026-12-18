@@ -267,6 +267,10 @@ actor SyncEngine {
         do {
             try await api.batchModify(ids: ids, add: add, remove: remove)
             try? await refreshLabels(force: true)
+        } catch where error.isCancellation {
+            // The request may already have reached Gmail, so a rollback could be wrong.
+            // Keep the optimistic state and let the next history sync reconcile it.
+            throw error
         } catch {
             await store.setLabels(previous)
             await notify(SyncChange(messagesChanged: true))

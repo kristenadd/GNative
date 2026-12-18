@@ -129,9 +129,11 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            Image(systemName: "envelope.circle.fill")
-                .font(.system(size: 72))
-                .foregroundStyle(.tint)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 112, height: 112)
+                .accessibilityHidden(true)
             Text("Welcome to GNative").font(.largeTitle.weight(.semibold))
             Text("A native Mac mail app for Gmail.").foregroundStyle(.secondary)
 

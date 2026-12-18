@@ -67,8 +67,8 @@ open build/Build/Products/Debug/GNative.app --args -demo
 | Get all new mail | ⇧⌘N |
 | Reply / Reply All / Forward | ⌘R / ⇧⌘R / ⇧⌘F |
 | Send | ⇧⌘D |
-| Archive | ⌃⌘A |
-| Delete | ⌘⌫ |
+| Archive | ⌫ or ⌃⌘A |
+| Move to Trash | ⌘⌫ |
 | Mark read/unread | ⇧⌘U |
 | Star | ⇧⌘L |
 | Junk | ⇧⌘J |

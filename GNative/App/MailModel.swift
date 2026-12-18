@@ -55,6 +55,8 @@ final class MailModel {
             accounts = DemoData.makeAccounts()
             return
         }
+        // Unit tests host inside the app: never load real accounts (or their Keychain items) then.
+        if NSClassFromString("XCTestCase") != nil { return }
         for email in AccountList.load() {
             if let account = try? Account(email: email) { accounts.append(account) }
         }
@@ -115,7 +117,7 @@ final class MailModel {
         } catch AuthError.notSignedIn {
             account.needsReauth = true
             account.lastError = "Sign in again to continue syncing."
-        } catch is CancellationError {
+        } catch where error.isCancellation {
         } catch {
             account.lastError = error.localizedDescription
         }
@@ -332,10 +334,14 @@ final class MailModel {
               let msg = messages.first(where: { $0.id == key }), msg.isUnread else { return }
         let delay = UserDefaults.standard.object(forKey: "markReadDelay") as? Double ?? 0
         guard delay >= 0 else { return } // negative = never
+        // Wait for the selection to settle so arrowing through the list doesn't fire a
+        // request per message. Only this wait is cancellable: once the change starts it
+        // runs in its own task, so moving on can't abort a request already sent to Gmail.
+        let settle = max(delay, 0.25)
         markReadTask = Task {
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            try? await Task.sleep(nanoseconds: UInt64(settle * 1_000_000_000))
             guard !Task.isCancelled, selection == [key] else { return }
-            await modify([key], add: [], remove: ["UNREAD"])
+            Task { await self.modify([key], add: [], remove: ["UNREAD"]) }
         }
     }
 
@@ -364,6 +370,8 @@ final class MailModel {
             guard let account = account(accountID) else { continue }
             do {
                 try await account.engine.modify(ids: ids, add: add, remove: remove)
+            } catch where error.isCancellation {
+                // Not a failure: the next sync reconciles whatever Gmail applied.
             } catch {
                 errorMessage = "Couldn’t update messages: \(error.localizedDescription)"
             }

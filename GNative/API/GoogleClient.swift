@@ -1,20 +1,31 @@
 import Foundation
 
+extension Error {
+    /// True for task cancellation and cancelled URL requests, which aren't failures to report.
+    var isCancellation: Bool {
+        if self is CancellationError { return true }
+        if let url = self as? URLError, url.code == .cancelled { return true }
+        let ns = self as NSError
+        return ns.domain == NSURLErrorDomain && ns.code == NSURLErrorCancelled
+    }
+}
+
 enum APIError: LocalizedError {
-    case http(Int, String)
+    case http(Int, String, request: String = "")
     case invalidResponse
 
-    var status: Int? { if case .http(let code, _) = self { return code }; return nil }
+    var status: Int? { if case .http(let code, _, _) = self { return code }; return nil }
 
     var errorDescription: String? {
         switch self {
-        case .http(let code, let body):
+        case .http(let code, let body, let request):
+            let suffix = request.isEmpty ? "" : " (\(request))"
             if let data = body.data(using: .utf8),
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let err = obj["error"] as? [String: Any], let msg = err["message"] as? String {
-                return "Google API error \(code): \(msg)"
+                return "Google API error \(code): \(msg)\(suffix)"
             }
-            return "Google API error \(code)"
+            return "Google API error \(code)\(suffix)"
         case .invalidResponse: return "Invalid response from Google"
         }
     }
@@ -71,15 +82,21 @@ final class GoogleClient: @unchecked Sendable {
                     try await Task.sleep(nanoseconds: UInt64((pow(2.0, Double(attempt)) * 0.5 + jitter) * 1_000_000_000))
                     continue
                 }
-                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self))
+                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self), request: Self.describe(req))
             case 403 where String(decoding: data, as: UTF8.self).contains("rateLimitExceeded") && attempt < retries:
                 attempt += 1
                 try await Task.sleep(nanoseconds: UInt64(pow(2.0, Double(attempt)) * 1_000_000_000))
                 continue
             default:
-                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self))
+                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self), request: Self.describe(req))
             }
         }
+    }
+
+    /// "POST pubsub.googleapis.com/v1/projects/p/topics/t:getIamPolicy", without the query string.
+    static func describe(_ req: URLRequest) -> String {
+        guard let url = req.url else { return "" }
+        return "\(req.httpMethod ?? "GET") \(url.host ?? "")\(url.path)"
     }
 
     func json<T: Decodable>(_ method: String, _ url: URL, body: (any Encodable)? = nil, as: T.Type = T.self, timeout: TimeInterval? = nil) async throws -> T {
