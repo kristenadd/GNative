@@ -115,16 +115,21 @@ struct SidebarView: View {
                 ForEach(model.accounts) { account in
                     MailboxLabel(title: account.email, systemImage: "tray", unread: account.unreadInbox)
                         .tag("\(account.id)#INBOX")
+                        .listRowBackground(SidebarRowHighlight(selected: isSelected("\(account.id)#INBOX")))
                 }
             } label: {
                 MailboxLabel(title: title, systemImage: "tray.2", unread: unread)
             }
             .tag("*#\(label)")
+            .listRowBackground(SidebarRowHighlight(selected: isSelected("*#\(label)")))
         } else {
             MailboxLabel(title: title, systemImage: MailboxTreeBuilder.icon(forLabelID: label), unread: 0)
                 .tag("*#\(label)")
+                .listRowBackground(SidebarRowHighlight(selected: isSelected("*#\(label)")))
         }
     }
+
+    private func isSelected(_ tag: String) -> Bool { model.selectedMailbox?.stringValue == tag }
 }
 
 struct SidebarActions {
@@ -170,31 +175,80 @@ struct MailboxLabel: View {
     var unread: Int = 0
     var count: Int? = nil
     var tint: Color? = nil
-    var isTargeted = false
+    var highlight: SidebarRowHighlight.Style = .none
+
+    private var isDropTarget: Bool { highlight == .dropTarget }
 
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: systemImage)
-                .foregroundStyle(tint ?? .accentColor)
+                .foregroundStyle(isDropTarget ? .white : (tint ?? .accentColor))
                 .frame(width: 18)
             Text(title).lineLimit(1)
+                .foregroundStyle(isDropTarget ? .white : .primary)
             Spacer(minLength: 4)
             if unread > 0 {
                 Text("\(unread)")
                     .font(.caption.weight(.semibold))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(isDropTarget ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
             } else if let count, count > 0 {
-                Text("\(count)").font(.caption).monospacedDigit().foregroundStyle(.tertiary)
+                Text("\(count)").font(.caption).monospacedDigit()
+                    .foregroundStyle(isDropTarget ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
             }
         }
         .padding(.vertical, 1)
-        .background(
-            RoundedRectangle(cornerRadius: 5)
-                .fill(Color.accentColor.opacity(isTargeted ? 0.35 : 0))
-                .padding(.horizontal, -6)
-        )
         .contentShape(Rectangle())
+        .background(SidebarSelectionStyleFixer())
+    }
+}
+
+/// The sidebar draws its own row highlights: light gray for the selected mailbox and the
+/// accent color for the mailbox a drag is over. The system highlight is turned off by
+/// `SidebarSelectionStyleFixer`.
+struct SidebarRowHighlight: View {
+    enum Style { case none, selected, dropTarget }
+    let style: Style
+
+    init(_ style: Style) { self.style = style }
+
+    init(selected: Bool, dropTarget: Bool = false) {
+        style = dropTarget ? .dropTarget : (selected ? .selected : .none)
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 5, style: .continuous)
+            .fill(fill)
+            .padding(.horizontal, 10)
+    }
+
+    private var fill: Color {
+        switch style {
+        case .none: .clear
+        case .selected: Color(nsColor: .unemphasizedSelectedContentBackgroundColor)
+        case .dropTarget: Color(nsColor: .selectedContentBackgroundColor)
+        }
+    }
+}
+
+/// Turns off the outline view's own selection highlight (blue with white text when the
+/// sidebar is focused) so `SidebarRowHighlight` is the only one drawn.
+struct SidebarSelectionStyleFixer: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { FixerView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class FixerView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            var view = superview
+            while let current = view {
+                if let table = current as? NSTableView {
+                    if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
+                    return
+                }
+                view = current.superview
+            }
+        }
     }
 }
 
@@ -206,6 +260,8 @@ struct MailboxTreeRow: View {
     let expansion: SidebarExpansion
     let actions: SidebarActions
     @State private var isTargeted = false
+
+    private var isSelected: Bool { model.selectedMailbox?.stringValue == node.id }
 
     var body: some View {
         if node.children.isEmpty {
@@ -219,6 +275,7 @@ struct MailboxTreeRow: View {
                 row
             }
             .tag(node.id)
+            .listRowBackground(SidebarRowHighlight(selected: isSelected, dropTarget: isTargeted))
         }
     }
 
@@ -229,7 +286,7 @@ struct MailboxTreeRow: View {
             unread: node.showsTotal ? 0 : (node.labelID == "SENT" || node.labelID == MailboxID.allMail || node.labelID == "TRASH" ? 0 : node.unread),
             count: node.showsTotal ? node.total : nil,
             tint: node.isSystem ? nil : (Color(hex: node.color) ?? .accentColor),
-            isTargeted: isTargeted
+            highlight: SidebarRowHighlight(selected: isSelected, dropTarget: isTargeted).style
         )
     }
 
@@ -244,6 +301,7 @@ struct MailboxTreeRow: View {
             }
         }
         .tag(node.id)
+        .listRowBackground(SidebarRowHighlight(selected: isSelected, dropTarget: isTargeted))
         .dropDestination(for: MessageDragPayload.self) { items, _ in
             guard let ref = node.ref else { return false }
             let copy = NSEvent.modifierFlags.contains(.option)
