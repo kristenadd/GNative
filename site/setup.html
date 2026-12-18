@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Setup guide — GNative</title>
+  <meta name="description" content="Create your Google sign-in client, build GNative, and connect your Gmail accounts.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/img/icon.webp" alt="">GNative</a>
+      <nav>
+        <a href="/#features">Features</a>
+        <a href="/#settings">Settings</a>
+        <a href="/setup">Setup guide</a>
+        <a href="/#faq">FAQ</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="doc">
+    <div class="wrap narrow">
+      <div class="eyebrow">Setup guide</div>
+      <h1>Set up GNative</h1>
+      <p class="updated">About 10 minutes. You need a Mac with macOS 14 or later, Xcode, and a Google account.</p>
+
+      <p>GNative signs in to Gmail with a Google OAuth client that <em>you</em> own. You create it once in Google Cloud Console, and every Gmail account you add uses it. Google doesn’t charge for it.</p>
+      <p class="note">Google redesigns Cloud Console often. If a menu name below doesn’t match, look for the closest equivalent.</p>
+
+      <ol class="steps">
+        <li>
+          <h3>Create a Google Cloud project</h3>
+          <p>Go to <a href="https://console.cloud.google.com/">console.cloud.google.com</a>, open the project picker at the top, and choose <b>New Project</b>. Name it <code>GNative</code>, click <b>Create</b>, and make sure it’s selected.</p>
+        </li>
+        <li>
+          <h3>Turn on the Gmail API</h3>
+          <p>Open <b>APIs &amp; Services › Library</b>, search for <b>Gmail API</b>, and click <b>Enable</b>. For instant push, also enable <b>Cloud Pub/Sub API</b>. Google may ask for a billing account; usage stays inside the free allowance.</p>
+        </li>
+        <li>
+          <h3>Set up the sign-in screen</h3>
+          <p>Open <b>Google Auth Platform</b> (or <b>APIs &amp; Services › OAuth consent screen</b>) and click <b>Get started</b>.</p>
+          <ul>
+            <li>App name: <code>GNative</code>; support email: your address</li>
+            <li>Audience: <b>External</b></li>
+            <li>Contact email: your address. Agree and click <b>Create</b>.</li>
+          </ul>
+        </li>
+        <li>
+          <h3>Allow your accounts and publish</h3>
+          <p>Under <b>Audience › Test users</b>, add every Gmail address you’ll use. Then click <b>Publish app</b> to move it to <b>In production</b>.</p>
+          <p class="note">While an app is in “Testing”, Google signs you out every 7 days. In production you stay signed in. You’ll see an “unverified app” warning once per account, and you don’t need to submit the app for verification.</p>
+        </li>
+        <li>
+          <h3>Create the OAuth client</h3>
+          <p>Open <b>Clients › Create client</b>. Choose <b>Desktop app</b> as the application type, name it <code>GNative Mac</code>, and click <b>Create</b>. Then <b>Download JSON</b>, or copy the <b>Client ID</b> (ending in <code>.apps.googleusercontent.com</code>) and the <b>Client secret</b>. The secret may be shown only once.</p>
+        </li>
+        <li>
+          <h3>Build GNative</h3>
+          <p>You need Xcode and <a href="https://github.com/yonaskolb/XcodeGen">XcodeGen</a> (<code>brew install xcodegen</code>). From the GNative source folder:</p>
+<pre><code>xcodegen generate
+xcodebuild -project GNative.xcodeproj -scheme GNative \
+  -configuration Release -derivedDataPath build build
+cp -R build/Build/Products/Release/GNative.app /Applications/</code></pre>
+        </li>
+        <li>
+          <h3>Sign in</h3>
+          <p>Open GNative, paste the client ID and secret, click <b>Save</b>, then <b>Sign In with Google</b>. In your browser:</p>
+          <ul>
+            <li>On “Google hasn’t verified this app”, choose <b>Advanced › Go to GNative</b>.</li>
+            <li><b>Tick every permission checkbox.</b> If any are left unticked, sync fails until you sign in again.</li>
+            <li>When the page says <i>Signed in to GNative</i>, switch back to the app.</li>
+          </ul>
+          <p>Add more accounts with <b>File › Add Account…</b>.</p>
+        </li>
+        <li>
+          <h3>Optional: turn on push</h3>
+          <p>In <b>Settings › Push</b>, enter your <b>Project ID</b>. It’s on the project dashboard and looks like <code>gnative-123456</code>, not the project name. Choose the account that owns the project and click <b>Enable Push</b>. GNative creates the Pub/Sub topic and subscription, gives Gmail permission to publish to them, and registers every account.</p>
+        </li>
+      </ol>
+
+      <h2>Troubleshooting</h2>
+      <details>
+        <summary>“Access blocked” or “app is in testing”</summary>
+        <p>The address isn’t in your test users list. Add it under Audience › Test users.</p>
+      </details>
+      <details>
+        <summary>Sync fails with “insufficient permissions” (403)</summary>
+        <p>A permission checkbox was left unticked. Go to <b>Settings › Accounts</b>, select the account, and click <b>Sign In Again</b>.</p>
+      </details>
+      <details>
+        <summary>Signed out every week</summary>
+        <p>The app is still in Testing mode. Publish it to production (step 4) and sign in again.</p>
+      </details>
+      <details>
+        <summary>Push says “unavailable”</summary>
+        <p>Check that the Cloud Pub/Sub API is enabled, that you used the Project ID rather than the name, and that the owner account you chose has access to the project. Mail still arrives through regular checks in the meantime.</p>
+      </details>
+      <details>
+        <summary>Work or school account can’t sign in</summary>
+        <p>Your organization may block apps it hasn’t approved. Ask your Google Workspace admin to allow the OAuth client.</p>
+      </details>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 GNative. Gmail is a trademark of Google LLC. GNative is not affiliated with or endorsed by Google.</span>
+      <span class="links"><a href="/setup">Setup</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+    </div>
+  </footer>
+</body>
+</html>

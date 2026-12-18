@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GNative — a native Mac mail app for Gmail</title>
+  <meta name="description" content="GNative is a fast, native macOS mail client for Gmail. Nested folders from labels, drag and drop, multiple accounts, instant push, Gmail search, and Gmail settings and filters in a native UI.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta property="og:title" content="GNative — a native Mac mail app for Gmail">
+  <meta property="og:description" content="The feel of Mail for Mac, powered by the Gmail API. Fast, nested folders, drag and drop, multiple accounts.">
+  <meta property="og:image" content="https://gnative.kristenaddington.com/img/main.png">
+  <meta property="og:url" content="https://gnative.kristenaddington.com/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/img/icon.webp" alt="">GNative</a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#settings">Settings</a>
+        <a href="/setup">Setup guide</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="hero wrap">
+      <img class="icon" src="/img/icon.webp" alt="GNative app icon" width="132" height="132">
+      <h1>Gmail, the <span class="grad">Mac way.</span></h1>
+      <p class="lede">GNative is a native macOS mail app built on the Gmail API. It looks and works like Mail for Mac: your labels become nested folders, you drag messages where they belong, and new mail arrives in seconds.</p>
+      <div class="buttons">
+        <a class="btn primary" href="/setup">Get started</a>
+        <a class="btn" href="#features">See what it does</a>
+      </div>
+      <p class="meta">Free · macOS 14 Sonoma or later · Works with Gmail and Google Workspace</p>
+      <div class="shot">
+        <picture>
+          <source srcset="/img/main.webp" type="image/webp">
+          <img src="/img/main.png" alt="GNative's three-pane window: mailboxes for two accounts, a message list, and an open message" width="2560" height="1600">
+        </picture>
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <div class="eyebrow">Features</div>
+        <h2>Everything you like about Mail.<br>Everything you need from Gmail.</h2>
+        <p class="sub">GNative talks to Gmail through Google’s own APIs: no IMAP translation layer, no missing labels, no “[Gmail]/All Mail” folders.</p>
+        <div class="grid">
+          <div class="card"><div class="ic">📁</div><h3>Labels as nested folders</h3><p>A label like <code>INBOX/Family</code> shows up as a Family folder inside your Inbox. <code>Work/Clients/Acme</code> nests three levels deep.</p></div>
+          <div class="card"><div class="ic">✋</div><h3>Drag and drop</h3><p>Drag one message or a whole selection from your Inbox to a folder, or between folders. Hold Option to copy instead. Drag folders to re-nest them.</p></div>
+          <div class="card"><div class="ic">⚡</div><h3>Fast by design</h3><p>A local cache opens mailboxes instantly. Changes show up the moment you make them, and messages you’re likely to open are downloaded ahead of time.</p></div>
+          <div class="card"><div class="ic">🔔</div><h3>Instant push</h3><p>With Gmail push turned on, new mail and changes made on your phone or the web appear in seconds, not minutes.</p></div>
+          <div class="card"><div class="ic">🔎</div><h3>Gmail search</h3><p>Matches from your Mac appear as you type, then Gmail’s full search takes over, with every operator you know: <code>from:</code>, <code>has:attachment</code>, <code>older_than:</code>.</p></div>
+          <div class="card"><div class="ic">👥</div><h3>Multiple accounts</h3><p>Add every Gmail and Workspace account. See them together in All Inboxes, or one at a time.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="soft" id="settings">
+      <div class="wrap split">
+        <div>
+          <div class="eyebrow">Gmail settings, built in</div>
+          <h2>Manage filters and labels without opening a browser.</h2>
+          <p class="sub">The Settings window edits your actual Gmail settings, in a native interface.</p>
+          <ul class="checks">
+            <li><b>Filters:</b> every condition and action Gmail offers, a test that shows how many messages match, and “Create Filter from Message”.</li>
+            <li><b>Labels:</b> nest, rename, recolor, and choose which ones appear.</li>
+            <li><b>Vacation responder</b> with start and end dates.</li>
+            <li><b>Signatures</b> for each address you send from.</li>
+            <li><b>IMAP, POP</b> and display language.</li>
+          </ul>
+        </div>
+        <picture>
+          <source srcset="/img/settings-labels.webp" type="image/webp">
+          <img src="/img/settings-labels.png" alt="GNative's Labels settings showing nested labels with message counts and colors" width="720" height="608" loading="lazy">
+        </picture>
+      </div>
+    </section>
+
+    <section>
+      <div class="wrap narrow">
+        <div class="eyebrow">Feels at home</div>
+        <h2>The shortcuts your hands already know.</h2>
+        <table>
+          <tr><th>Action</th><th>Shortcut</th></tr>
+          <tr><td>New message</td><td><kbd>⌘</kbd> <kbd>N</kbd></td></tr>
+          <tr><td>Reply · Reply All · Forward</td><td><kbd>⌘R</kbd> · <kbd>⇧⌘R</kbd> · <kbd>⇧⌘F</kbd></td></tr>
+          <tr><td>Send</td><td><kbd>⇧⌘D</kbd></td></tr>
+          <tr><td>Archive · Delete</td><td><kbd>⌃⌘A</kbd> · <kbd>⌘⌫</kbd></td></tr>
+          <tr><td>Mark read/unread · Star</td><td><kbd>⇧⌘U</kbd> · <kbd>⇧⌘L</kbd></td></tr>
+          <tr><td>Get all new mail</td><td><kbd>⇧⌘N</kbd></td></tr>
+          <tr><td>Go to Inbox, Starred, Drafts…</td><td><kbd>⌘1</kbd> – <kbd>⌘7</kbd></td></tr>
+        </table>
+      </div>
+    </section>
+
+    <section class="soft" id="privacy-summary">
+      <div class="wrap narrow">
+        <div class="eyebrow">Private by design</div>
+        <h2>Your mail stays between your Mac and Google.</h2>
+        <ul class="checks">
+          <li><b>No GNative servers.</b> The app connects only to Google.</li>
+          <li><b>Your own Google sign-in.</b> You use an OAuth client you create, and sign-in tokens live in your Mac’s Keychain.</li>
+          <li><b>No analytics, ads or tracking.</b></li>
+          <li><b>Safe rendering.</b> Scripts in email are always blocked, and you can block remote images too.</li>
+        </ul>
+        <p><a href="/privacy">Read the privacy policy →</a></p>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="wrap narrow" style="text-align:center">
+        <div class="eyebrow">Get started</div>
+        <h2>Up and running in about ten minutes.</h2>
+        <p class="sub" style="margin:0 auto 28px">You’ll create a free Google sign-in client, build the app, and sign in. The setup guide walks through each screen.</p>
+        <div class="buttons"><a class="btn primary" href="/setup">Open the setup guide</a></div>
+      </div>
+    </section>
+
+    <section class="soft" id="faq">
+      <div class="wrap narrow">
+        <div class="eyebrow">FAQ</div>
+        <h2>Questions</h2>
+        <details>
+          <summary>Does it cost anything?</summary>
+          <p>No. GNative is free, and Google doesn’t charge for the Gmail API. Push uses Google Cloud Pub/Sub, which has a free monthly allowance that a personal mailbox stays far inside. Google may ask you to attach a billing account to turn Pub/Sub on.</p>
+        </details>
+        <details>
+          <summary>Why do I need my own Google Cloud project?</summary>
+          <p>Gmail access is a “restricted” permission. Apps distributed publicly must pass a paid security assessment. With your own sign-in client, you authorize the app for your own accounts and nobody else is involved.</p>
+        </details>
+        <details>
+          <summary>Why does Google say the app isn’t verified?</summary>
+          <p>It’s your own unverified client. Choose Advanced, then “Go to GNative”, once for each account. Make sure every permission checkbox is ticked.</p>
+        </details>
+        <details>
+          <summary>Does it work with Google Workspace accounts?</summary>
+          <p>Yes, unless your organization’s admin blocks third-party apps. If sign-in is blocked, the admin needs to allow the app.</p>
+        </details>
+        <details>
+          <summary>Does it support conversations?</summary>
+          <p>For now, messages are listed individually, like Mail with “Organize by Conversation” turned off.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© 2026 GNative. Gmail is a trademark of Google LLC. GNative is not affiliated with or endorsed by Google.</span>
+      <span class="links"><a href="/setup">Setup</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a></span>
+    </div>
+  </footer>
+</body>
+</html>
