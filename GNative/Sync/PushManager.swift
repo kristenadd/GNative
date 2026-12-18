@@ -33,6 +33,8 @@ final class PushManager {
     private var pullTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
     private weak var model: MailModel?
+    /// Keeps App Nap from throttling the pull loop while no window is open.
+    private var activity: NSObjectProtocol?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "push.config"),
@@ -48,6 +50,7 @@ final class PushManager {
     }
 
     func attach(_ model: MailModel) {
+        guard self.model == nil else { return }
         self.model = model
         startPolling()
         if config.enabled, config.isComplete { Task { await start() } }
@@ -81,6 +84,7 @@ final class PushManager {
         config.enabled = false
         pullTask?.cancel()
         pullTask = nil
+        endActivity()
         state = .off
         for account in model?.accounts ?? [] { try? await account.api.stopWatch() }
     }
@@ -117,8 +121,21 @@ final class PushManager {
         _ = try? await account.api.watch(topicName: config.topicName)
     }
 
+    private func beginActivity() {
+        guard activity == nil else { return }
+        activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep],
+            reason: "Listening for new mail")
+    }
+
+    private func endActivity() {
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        activity = nil
+    }
+
     private func startPullLoop(owner: Account) {
         pullTask?.cancel()
+        beginActivity()
         let project = config.project
         let subscription = config.subscription
         let pubsub = owner.pubsub
@@ -139,9 +156,9 @@ final class PushManager {
                        Date().timeIntervalSince(last) > 86_400 {
                         try? await self.renewWatches()
                     }
-                } catch is CancellationError {
-                    return
                 } catch {
+                    // A replaced or stopped loop's request ends as "cancelled": that's not a failure.
+                    if error.isCancellation || Task.isCancelled { return }
                     await MainActor.run { self?.state = .failed(error.localizedDescription) }
                     try? await Task.sleep(nanoseconds: backoff * 1_000_000_000)
                     backoff = min(backoff * 2, 120)

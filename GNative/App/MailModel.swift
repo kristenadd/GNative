@@ -65,7 +65,22 @@ final class MailModel {
 
     // MARK: Lifecycle
 
-    func start() async {
+    private var startTask: Task<Void, Never>?
+    private var activeObserver: NSObjectProtocol?
+
+    /// Starts sync and push once for the life of the app. Not tied to a window: closing the
+    /// main window must not cancel sync or restart push when it reopens.
+    func startIfNeeded() {
+        guard startTask == nil else { return }
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in await self?.syncAllIncremental() }
+        }
+        startTask = Task { await start() }
+    }
+
+    private func start() async {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         for account in accounts {
             if isDemo { await DemoData.populate(account) }

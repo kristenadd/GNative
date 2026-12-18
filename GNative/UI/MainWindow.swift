@@ -44,7 +44,7 @@ struct MainWindow: View {
             Button {
                 Task { await model.getMail() }
             } label: {
-                Label("Get Mail", systemImage: "envelope.arrow.triangle.branch")
+                Label("Get Mail", systemImage: "envelope")
             }
             .help("Get new messages")
             Button {
