@@ -371,3 +371,76 @@ final class QuotaTests: XCTestCase {
         XCTAssertEqual(GmailQuota.endpoint(method: "get", path: "/gmail/v1/users/me/messages/18c0f2a9b7d3e1f0?format=full"), "GET /gmail/v1/users/me/messages/:id")
     }
 }
+
+@MainActor
+final class CalendarContactsTests: XCTestCase {
+    func testAllDayDraftUsesExclusiveEndDate() throws {
+        let cal = Calendar.current
+        let start = cal.date(from: DateComponents(year: 2026, month: 12, day: 24))!
+        let end = cal.date(from: DateComponents(year: 2026, month: 12, day: 26))!
+        var draft = EventDraft(calendarKey: "a|a", start: start, end: end, isAllDay: true)
+        draft.title = "Holiday"
+        let object = draft.apiObject(original: nil, includeRecurrence: true)
+        let s = try XCTUnwrap(object["start"] as? [String: Any])
+        let e = try XCTUnwrap(object["end"] as? [String: Any])
+        XCTAssertEqual(s["date"] as? String, "2026-12-24")
+        XCTAssertEqual(e["date"] as? String, "2026-12-27")
+        XCTAssertTrue(s["dateTime"] is NSNull)
+        XCTAssertEqual(object["recurrence"] as? [String], [])
+    }
+
+    func testEditingKeepsGuestResponsesAndAddsNewGuests() throws {
+        let raw = """
+        {"id":"e1","summary":"Sync","start":{"dateTime":"2026-12-18T10:00:00-06:00"},"end":{"dateTime":"2026-12-18T11:00:00-06:00"},
+         "attendees":[{"email":"me@x.com","self":true,"responseStatus":"accepted"},
+                      {"email":"a@y.com","responseStatus":"accepted"},{"email":"b@y.com","responseStatus":"declined"}]}
+        """.data(using: .utf8)!
+        let event = try JSONDecoder().decode(GEvent.self, from: raw)
+        let cal = try XCTUnwrap(CalEvent(accountID: "me@x.com", calendarID: "me@x.com", event: event, raw: raw))
+        var draft = EventDraft(editing: cal)
+        XCTAssertEqual(draft.guests, "a@y.com, b@y.com")
+        draft.guests = "a@y.com, c@z.com"
+        let attendees = try XCTUnwrap(draft.apiObject(original: raw, includeRecurrence: false)["attendees"] as? [[String: Any]])
+        let emails = attendees.compactMap { $0["email"] as? String }
+        XCTAssertEqual(Set(emails), ["me@x.com", "a@y.com", "c@z.com"])
+        XCTAssertEqual(attendees.first { $0["email"] as? String == "a@y.com" }?["responseStatus"] as? String, "accepted")
+    }
+
+    func testEventOccursOnEachDayItSpans() throws {
+        var event = GEvent(id: "x", summary: "Trip")
+        event.start = GEventDateTime(date: "2026-12-24")
+        event.end = GEventDateTime(date: "2026-12-26")
+        let e = try XCTUnwrap(CalEvent(accountID: "a", calendarID: "a", event: event, raw: Data()))
+        let cal = Calendar.current
+        XCTAssertTrue(e.isAllDay)
+        XCTAssertTrue(e.occurs(on: cal.date(from: DateComponents(year: 2026, month: 12, day: 25))!))
+        XCTAssertFalse(e.occurs(on: cal.date(from: DateComponents(year: 2026, month: 12, day: 26))!))
+    }
+
+    func testAccessProblemClassification() {
+        let scope = APIError.http(403, #"{"error":{"status":"PERMISSION_DENIED","details":[{"reason":"ACCESS_TOKEN_SCOPE_INSUFFICIENT"}]}}"#)
+        XCTAssertEqual(AccessProblem.from(scope, account: "a", service: "Google Calendar", apiID: "calendar-json.googleapis.com").kind, .needsPermission)
+        let body = #"{"error":{"message":"Google Calendar API has not been used in project 9 before or it is disabled. Enable it by visiting https://console.developers.google.com/apis/api/calendar-json.googleapis.com/overview?project=9 then retry."}}"#
+        let disabled = AccessProblem.from(APIError.http(403, body), account: "a", service: "Google Calendar", apiID: "calendar-json.googleapis.com")
+        XCTAssertEqual(disabled.kind, .apiDisabled(enableURL: URL(string: "https://console.developers.google.com/apis/api/calendar-json.googleapis.com/overview?project=9")))
+    }
+
+    func testContactDraftRoundTrip() {
+        var person = GPerson(resourceName: "people/c1", etag: "E")
+        person.names = [GPersonName(displayName: "Ada Lovelace", givenName: "Ada", familyName: "Lovelace", middleName: "King")]
+        person.emailAddresses = [GPersonEmail(value: "ada@x.com", type: "work")]
+        person.birthdays = [GPersonBirthday(date: GPersonDate(year: nil, month: 12, day: 10))]
+        var draft = ContactDraft(editing: ContactRef(accountID: "me", person: person))
+        draft.phones.append(.init(label: "mobile", value: "555 0100"))
+        draft.emails.append(.init(label: "home", value: "  "))
+        let out = draft.person()
+        XCTAssertEqual(out.resourceName, "people/c1")
+        XCTAssertEqual(out.etag, "E")
+        XCTAssertEqual(out.name?.givenName, "Ada")
+        XCTAssertEqual(out.name?.middleName, "King")
+        XCTAssertEqual(out.emailAddresses?.map(\.value), ["ada@x.com"])
+        XCTAssertEqual(out.phoneNumbers?.first?.value, "555 0100")
+        XCTAssertEqual(out.birthdays?.first?.date?.month, 12)
+        XCTAssertNil(out.birthdays?.first?.date?.year)
+    }
+}

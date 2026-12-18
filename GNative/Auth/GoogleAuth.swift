@@ -8,6 +8,8 @@ enum OAuthConfig {
         "https://www.googleapis.com/auth/gmail.labels",
         "https://www.googleapis.com/auth/gmail.settings.basic",
         "https://www.googleapis.com/auth/pubsub",
+        "https://www.googleapis.com/auth/calendar",
+        "https://www.googleapis.com/auth/contacts",
         "email",
     ]
 
@@ -126,6 +128,7 @@ actor GoogleAuth {
             .init(name: "code_challenge_method", value: "S256"),
             .init(name: "state", value: state),
             .init(name: "access_type", value: "offline"),
+            .init(name: "include_granted_scopes", value: "true"),
             .init(name: "prompt", value: "consent select_account"),
         ]
         let url = comps.url!

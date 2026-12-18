@@ -92,7 +92,7 @@ struct SidebarView: View {
             Text("The label “\(req.node.path)” and any labels nested inside it will be deleted from Gmail. Messages are not deleted.")
         }
         .safeAreaInset(edge: .bottom) {
-            SidebarFooter()
+            SidebarBottomBar()
         }
     }
 
@@ -350,40 +350,6 @@ struct MailboxTreeRow: View {
             Button("Rename Mailbox…") { actions.rename(account, node) }
             Button("Delete Mailbox…", role: .destructive) { actions.delete(account, node) }
         }
-    }
-}
-
-struct SidebarFooter: View {
-    @Environment(MailModel.self) private var model
-
-    var body: some View {
-        HStack(spacing: 6) {
-            switch model.push.state {
-            case .listening:
-                Image(systemName: "bolt.fill").foregroundStyle(.green)
-                Text("Push connected")
-            case .connecting:
-                ProgressView().controlSize(.mini)
-                Text("Connecting push…")
-            case .failed(let msg):
-                Image(systemName: "bolt.slash").foregroundStyle(.orange)
-                Text("Push unavailable").help(msg)
-            case .off:
-                if model.activeSyncs > 0 {
-                    ProgressView().controlSize(.mini)
-                    Text("Checking for mail…")
-                } else if let last = model.accounts.compactMap(\.lastSync).max() {
-                    Text("Updated \(last.formatted(.relative(presentation: .named)))")
-                }
-            }
-            Spacer()
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
     }
 }
 

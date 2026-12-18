@@ -41,6 +41,9 @@ final class MailModel {
     var drafts: [UUID: ComposeDraft] = [:]
 
     let push = PushManager()
+    /// Google Contacts, for address autocomplete; set at launch.
+    weak var contacts: ContactsModel?
+    weak var calendar: CalendarModel?
 
     private var listLimit = 300
     private var prefetchTask: Task<Void, Never>?
@@ -194,6 +197,8 @@ final class MailModel {
         try? FileManager.default.removeItem(at: MailStore.databaseURL(for: account.id))
         accounts.removeAll { $0.id == account.id }
         AccountList.save(accounts.map(\.id))
+        contacts?.removeAccount(account.id)
+        calendar?.refresh()
         if selectedMailbox?.accountID == account.id {
             selectedMailbox = accounts.first.map { MailboxRef(accountID: $0.id, labelID: "INBOX") } ?? .unifiedInbox
         }
@@ -734,7 +739,11 @@ final class MailModel {
         guard prefix.count >= 2, let account = account(accountID) else { return [] }
         let all = await account.store.recentAddresses()
         let p = prefix.lowercased()
-        return Array(all.filter { $0.email.lowercased().contains(p) || $0.name.lowercased().contains(p) }.prefix(8))
+        var seen = Set<String>()
+        // Contacts first (they have proper names), then people you've corresponded with.
+        let fromContacts = contacts?.addressSuggestions(prefix: prefix) ?? []
+        let recent = all.filter { $0.email.lowercased().contains(p) || $0.name.lowercased().contains(p) }
+        return Array((fromContacts + recent).filter { seen.insert($0.email.lowercased()).inserted }.prefix(8))
     }
 
     // MARK: Attachments

@@ -1,6 +1,6 @@
 # GNative
 
-A native macOS mail client for Gmail with a Mail.app-style interface. It talks to Gmail only through the Gmail API: History API sync, Gmail push through Cloud Pub/Sub, and Gmail search. It does not use IMAP.
+A native macOS app for Gmail, Google Calendar and Google Contacts, with Mail, Calendar and Contacts-style views switched from the bottom of the sidebar. It talks to Google only through its APIs: Gmail (History API sync, push through Cloud Pub/Sub, and Gmail search), the Calendar API and the People API. It does not use IMAP, CalDAV or CardDAV.
 
 ## Features
 
@@ -35,13 +35,13 @@ Website: [gnative.kristenaddington.com](https://gnative.kristenaddington.com)
 
 ## Setup
 
-1. Create a Google Cloud project, and enable the **Gmail API**. Also enable the **Cloud Pub/Sub API** if you want push.
+1. Create a Google Cloud project, and enable the **Gmail API**, **Google Calendar API** and **People API**. Also enable the **Cloud Pub/Sub API** if you want push.
 2. Configure the OAuth consent screen. As a "Testing" app, add your Gmail addresses as test users.
 3. Create an OAuth client ID of type **Desktop app**.
 4. Open GNative, paste in the client ID and secret, and click **Sign In with Google**. Add more accounts from **File › Add Account…** or **Settings › Accounts › +**.
 5. Optional push: in **Settings › Push**, enter the project ID, choose the account that owns the project, and click **Enable Push**. GNative creates the topic, grants `gmail-api-push@system.gserviceaccount.com` publish rights, creates the subscription, and registers every account.
 
-Requested scopes: `gmail.modify`, `gmail.labels`, `gmail.settings.basic`, `pubsub`, `email`. Refresh tokens are stored in the macOS Keychain, one per account.
+Requested scopes: `gmail.modify`, `gmail.labels`, `gmail.settings.basic`, `pubsub`, `calendar`, `contacts`, `email`. Accounts added before Calendar and Contacts existed show an **Allow Access** button in those sections to grant the new scopes. Refresh tokens are stored in the macOS Keychain, one per account.
 
 ## Building from source
 

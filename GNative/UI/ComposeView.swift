@@ -30,7 +30,8 @@ struct ComposeView: View {
         .frame(minWidth: 560, minHeight: 440)
         .onAppear {
             draft = model.drafts[draftID]
-            if draft == nil { return }
+            // A window macOS restored from a previous run has no draft behind it.
+            if draft == nil { dismiss(); return }
             if draft?.to.isEmpty ?? true {
                 focus = .to
             } else {

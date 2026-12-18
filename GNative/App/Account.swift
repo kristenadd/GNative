@@ -9,6 +9,8 @@ final class Account: Identifiable {
     let client: GoogleClient
     let api: GmailAPI
     let pubsub: PubSubAPI
+    let calendarAPI: CalendarAPI
+    let peopleAPI: PeopleAPI
     let store: MailStore
     let engine: SyncEngine
 
@@ -37,6 +39,8 @@ final class Account: Identifiable {
         client = GoogleClient(auth: self.auth, accountLabel: email)
         api = GmailAPI(client: client)
         pubsub = PubSubAPI(client: client)
+        calendarAPI = CalendarAPI(client: client)
+        peopleAPI = PeopleAPI(client: client)
         store = try MailStore(accountID: email, path: storePath)
         engine = SyncEngine(accountID: email, api: api, store: store, offline: offline)
     }

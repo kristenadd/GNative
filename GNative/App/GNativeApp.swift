@@ -25,12 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 struct GNativeApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = MailModel()
+    @State private var calendar = CalendarModel()
+    @State private var contacts = ContactsModel()
     private let updater = Updater.shared // starts Sparkle's scheduled update checks
 
     var body: some Scene {
         Window("GNative", id: "main") {
             MainWindow()
-                .environment(model)
+                .environment(model).environment(calendar).environment(contacts)
                 .task {
                     delegate.onNotificationClick = { [model] key in
                         if let k = MessageKey.split(key) {
@@ -44,12 +46,19 @@ struct GNativeApp: App {
                     }
                     // Unit tests launch the app as their host; don't touch real accounts then.
                     guard NSClassFromString("XCTestCase") == nil else { return }
+                    model.contacts = contacts
+                    model.calendar = calendar
+                    calendar.attach(model)
+                    contacts.attach(model)
                     model.startIfNeeded()
+                    calendar.startIfNeeded()
+                    contacts.startIfNeeded()
                 }
         }
         .defaultSize(width: 1280, height: 800)
         .commands {
-            MailCommands(model: model)
+            MailCommands(model: model, calendar: calendar, contacts: contacts)
+            SectionCommands(calendar: calendar)
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater)
             }
@@ -57,34 +66,50 @@ struct GNativeApp: App {
 
         WindowGroup("New Message", id: "compose", for: UUID.self) { $id in
             if let id {
-                ComposeView(draftID: id).environment(model)
+                ComposeView(draftID: id).environment(model).environment(calendar).environment(contacts)
             }
         }
         .defaultSize(width: 680, height: 560)
 
         WindowGroup("Message", id: "message", for: String.self) { $key in
             if let key {
-                MessageWindowView(messageKey: key).environment(model)
+                MessageWindowView(messageKey: key).environment(model).environment(calendar).environment(contacts)
             }
         }
         .defaultSize(width: 800, height: 700)
 
         Settings {
-            SettingsView().environment(model)
+            SettingsView().environment(model).environment(calendar).environment(contacts)
         }
     }
 }
 
 struct MailCommands: Commands {
     let model: MailModel
+    let calendar: CalendarModel
+    let contacts: ContactsModel
+    @AppStorage(AppSection.storageKey) private var section: AppSection = .mail
     @Environment(\.openWindow) private var openWindow
 
     private var single: String? { model.selection.count == 1 ? model.selection.first : nil }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Message") { openWindow(id: "compose", value: model.newDraft()) }
-                .keyboardShortcut("n")
+            switch section {
+            case .mail:
+                Button("New Message") { openWindow(id: "compose", value: model.newDraft()) }
+                    .keyboardShortcut("n")
+            case .calendar:
+                Button("New Event") { calendar.newEvent() }
+                    .keyboardShortcut("n")
+                Button("New Message") { openWindow(id: "compose", value: model.newDraft()) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            case .contacts:
+                Button("New Contact") { contacts.newContact() }
+                    .keyboardShortcut("n")
+                Button("New Message") { openWindow(id: "compose", value: model.newDraft()) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+            }
             Button("Add Account…") { Task { await model.addAccount() } }
                 .disabled(!OAuthConfig.isConfigured)
         }
@@ -134,5 +159,30 @@ struct CheckForUpdatesButton: View {
     var body: some View {
         Button("Check for Updates…") { updater.checkForUpdates() }
             .disabled(!updater.canCheckForUpdates)
+    }
+}
+
+/// View-menu commands to switch between Mail, Calendar and Contacts, and calendar views.
+struct SectionCommands: Commands {
+    let calendar: CalendarModel
+    @AppStorage(AppSection.storageKey) private var section: AppSection = .mail
+
+    var body: some Commands {
+        CommandGroup(before: .sidebar) {
+            ForEach(AppSection.allCases) { item in
+                Button(item.title) { section = item }
+                    .keyboardShortcut(item.shortcut, modifiers: [.command, .option])
+            }
+            Divider()
+            if section == .calendar {
+                ForEach(Array(CalendarModel.Mode.allCases.enumerated()), id: \.element) { index, mode in
+                    Button(mode.title) { calendar.mode = mode }
+                        .keyboardShortcut(KeyEquivalent(Character(String(index + 1))), modifiers: .command)
+                }
+                Button("Go to Today") { calendar.goToday() }
+                    .keyboardShortcut("t", modifiers: .command)
+                Divider()
+            }
+        }
     }
 }

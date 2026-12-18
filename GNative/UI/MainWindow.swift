@@ -2,6 +2,33 @@ import SwiftUI
 
 struct MainWindow: View {
     @Environment(MailModel.self) private var model
+    @AppStorage(AppSection.storageKey) private var section: AppSection = .mail
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if model.accounts.isEmpty {
+                WelcomeView()
+            } else {
+                switch section {
+                case .mail: MailSection()
+                case .calendar: CalendarSection()
+                case .contacts: ContactsSection()
+                }
+            }
+        }
+        .frame(minWidth: 900, minHeight: 560)
+        .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
+            Button("OK") { model.errorMessage = nil }
+        } message: {
+            Text(model.errorMessage ?? "")
+        }
+    }
+}
+
+/// Mail: mailboxes, message list and message.
+struct MailSection: View {
+    @Environment(MailModel.self) private var model
     @Environment(\.openWindow) private var openWindow
     @State private var columnVisibility = NavigationSplitViewVisibility.all
 
@@ -12,9 +39,6 @@ struct MainWindow: View {
     var body: some View {
         @Bindable var model = model
         Group {
-            if model.accounts.isEmpty {
-                WelcomeView()
-            } else {
                 NavigationSplitView(columnVisibility: $columnVisibility) {
                     SidebarView()
                         .navigationSplitViewColumnWidth(min: 180, ideal: 230, max: 360)
@@ -28,13 +52,6 @@ struct MainWindow: View {
                 .onSubmit(of: .search) { model.submitSearch() }
                 .onChange(of: model.searchText) { model.searchChanged() }
                 .toolbar { toolbar }
-            }
-        }
-        .frame(minWidth: 900, minHeight: 560)
-        .alert("Something went wrong", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
-            Button("OK") { model.errorMessage = nil }
-        } message: {
-            Text(model.errorMessage ?? "")
         }
     }
 
