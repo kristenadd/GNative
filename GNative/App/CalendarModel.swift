@@ -403,7 +403,15 @@ final class CalendarModel {
                 let api = account.calendarAPI
                 let id = account.id
                 group.addTask {
-                    do { return (id, .success(try await api.calendarList())) } catch { return (id, .failure(error)) }
+                    // Kept as separate statements: the one-line `return (id, .success(try await …))`
+                    // never resumed the group in optimized (Release) builds.
+                    let result: Result<[GCalendarListEntry], Error>
+                    do {
+                        result = .success(try await api.calendarList())
+                    } catch {
+                        result = .failure(error)
+                    }
+                    return (id, result)
                 }
             }
             for await (accountID, result) in group {
