@@ -519,8 +519,13 @@ private enum ModelExtractor {
 
             \(EventSuggester.separateLines(String(text.prefix(6000))))
             """
-        let response = try await session.respond(to: prompt, generating: FoundEvents.self,
-                                                 options: GenerationOptions(samplingMode: .greedy))
+        // Greedy sampling gives the same events each time a message is opened.
+        #if compiler(>=6.4)
+        let options = GenerationOptions(samplingMode: .greedy) // Xcode 27 SDK
+        #else
+        let options = GenerationOptions(sampling: .greedy)
+        #endif
+        let response = try await session.respond(to: prompt, generating: FoundEvents.self, options: options)
         return response.content.events.compactMap {
             EventSuggester.makeEvent(title: $0.title, date: $0.date, startTime: $0.startTime, endTime: $0.endTime,
                                      endDate: $0.endDate, location: $0.location)
