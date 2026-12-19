@@ -4,8 +4,30 @@ import UserNotifications
 final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     var onNotificationClick: ((String) -> Void)?
 
+    private var clickMonitor: Any?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            Self.focusClickedList(event)
+            return event
+        }
+    }
+
+    /// A click on a list row gives that list the keyboard focus, as in Mail. SwiftUI's draggable
+    /// rows swallow the click when the row is already selected, so after selecting text in a
+    /// message, clicking the list again left focus in the message and Delete did nothing.
+    private static func focusClickedList(_ event: NSEvent) {
+        guard let window = event.window, let content = window.contentView,
+              let frame = content.superview else { return }
+        var view = content.hitTest(frame.convert(event.locationInWindow, from: nil))
+        // Leave clicks in editable fields (e.g. renaming a folder) alone.
+        if view is NSTextView { return }
+        if let field = view as? NSTextField, field.isEditable { return }
+        while let v = view, !(v is NSTableView) { view = v.superview }
+        guard let table = view as? NSTableView, table.acceptsFirstResponder else { return }
+        if let responder = window.firstResponder as? NSView, responder.isDescendant(of: table) { return }
+        window.makeFirstResponder(table)
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
