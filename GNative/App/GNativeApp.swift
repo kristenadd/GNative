@@ -80,6 +80,7 @@ struct GNativeApp: App {
         .defaultSize(width: 1280, height: 800)
         .commands {
             MailCommands(model: model, calendar: calendar, contacts: contacts)
+            FindCommands()
             SectionCommands(calendar: calendar)
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater)

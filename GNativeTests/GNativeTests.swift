@@ -444,3 +444,95 @@ final class CalendarContactsTests: XCTestCase {
         XCTAssertNil(out.birthdays?.first?.date?.year)
     }
 }
+
+final class MessageInsightsTests: XCTestCase {
+    func testFindsVerificationCodes() {
+        XCTAssertEqual(VerificationCode.find(subject: "Your sign-in code", text: "Your verification code is 482 913. It expires in 10 minutes."), "482913")
+        XCTAssertEqual(VerificationCode.find(subject: "", text: "G-731904 is your Google verification code."), "731904")
+        XCTAssertEqual(VerificationCode.find(subject: "", text: "Use code: AB12CD to finish signing in."), "AB12CD")
+        XCTAssertEqual(VerificationCode.find(subject: "Security alert", text: "Enter 5521 to confirm. Your one-time passcode expires soon."), "5521")
+    }
+
+    func testIgnoresNumbersThatAreNotCodes() {
+        XCTAssertNil(VerificationCode.find(subject: "Order #48213 shipped", text: "Your order total was $129.99. Call 555-1234."))
+        XCTAssertNil(VerificationCode.find(subject: "", text: "Ship to Austin TX, zip code 78701."))
+        XCTAssertNil(VerificationCode.find(subject: "", text: "Use promo code SAVE2027 at checkout."))
+        XCTAssertNil(VerificationCode.find(subject: "Your code", text: "Copyright 2026. All rights reserved."))
+    }
+
+    func testMakesTimedAndAllDayEvents() {
+        let cal = Calendar.current
+        let practice = EventSuggester.makeEvent(title: "first practice", date: "2027-01-08", startTime: "17:30", endTime: "19:00",
+                                                endDate: "", location: "Lions Park")!
+        XCTAssertEqual(practice.title, "First practice")
+        XCTAssertFalse(practice.isAllDay)
+        XCTAssertEqual(cal.dateComponents([.month, .day, .hour, .minute], from: practice.start), DateComponents(month: 1, day: 8, hour: 17, minute: 30))
+        XCTAssertEqual(practice.end.timeIntervalSince(practice.start), 90 * 60)
+        XCTAssertEqual(practice.location, "Lions Park")
+
+        // A range squeezed into the date field still becomes a multi-day, all-day event.
+        let trip = EventSuggester.makeEvent(title: "Tournament", date: "2027-02-12 to 2027-02-14", startTime: "", endTime: "", endDate: "", location: "")!
+        XCTAssertTrue(trip.isAllDay)
+        XCTAssertEqual(cal.component(.day, from: trip.start), 12)
+        XCTAssertEqual(cal.component(.day, from: trip.end), 14)
+
+        let late = EventSuggester.makeEvent(title: "Concert", date: "2027-03-01", startTime: "9:30 PM", endTime: "12:30 AM", endDate: "", location: "")!
+        XCTAssertEqual(late.end.timeIntervalSince(late.start), 3 * 3600)
+        XCTAssertNil(EventSuggester.makeEvent(title: "Nothing", date: "soon", startTime: "", endTime: "", endDate: "", location: ""))
+    }
+
+    func testDetectorFallbackFindsDates() {
+        let sent = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 17))!
+        let events = EventSuggester.tidy(EventSuggester.detectorEvents(
+            subject: "Spring schedule", text: "First practice is January 8, 2027 at 5:30 PM. Picture day is January 16, 2027.", sent: sent))
+        XCTAssertEqual(events.count, 2)
+        XCTAssertFalse(events[0].isAllDay)
+        XCTAssertTrue(events[1].isAllDay)
+        XCTAssertEqual(events[0].title, "Spring schedule")
+    }
+
+    func testRefineFillsGapsAndAddsContext() {
+        let cal = Calendar.current
+        let sent = cal.date(from: DateComponents(year: 2026, month: 12, day: 18))!
+        let text = "Hi all!Students will sing at the Winter concert on January 21st as well as the Spring show on March 4th-5th. "
+            + "Required Dates for our Blue Group (1st period)January 12th - AFTER SCHOOL\n|\npractice in the gym.  3:30pm - 4:30pm"
+        // The model found only the practice, in the wrong year, with an invented time.
+        let practice = EventSuggester.makeEvent(title: "Practice", date: "2026-01-12", startTime: "08:00", endTime: "",
+                                                endDate: "", location: "")!
+        let events = EventSuggester.tidy(EventSuggester.refine([EventSuggester.inferYear(practice, sent: sent)],
+                                                               subject: "Dates", text: text, sent: sent))
+        XCTAssertEqual(events.map(\.title), ["Practice", "Winter concert", "Spring show"])
+        XCTAssertTrue(events[0].isAllDay, "8:00 isn't in the email")
+        XCTAssertEqual(cal.dateComponents([.year, .month, .day], from: events[0].start), DateComponents(year: 2027, month: 1, day: 12))
+        XCTAssertTrue(events[0].context.hasPrefix("Required Dates for our Blue Group (1st period): January 12th"), events[0].context)
+        XCTAssertEqual(cal.component(.day, from: events[2].end), 5)
+        XCTAssertFalse(events.contains { cal.isDate($0.start, inSameDayAs: sent) }, "a bare time isn't a date")
+    }
+
+    func testMentionsTime() {
+        let cal = Calendar.current
+        let d = cal.date(from: DateComponents(year: 2027, month: 1, day: 8, hour: 17, minute: 30))!
+        XCTAssertTrue(EventSuggester.mentionsTime(of: d, in: "practice 5:30pm - 7pm"))
+        XCTAssertTrue(EventSuggester.mentionsTime(of: d, in: "starts at 17:30"))
+        XCTAssertFalse(EventSuggester.mentionsTime(of: d, in: "during 8th period"))
+    }
+
+    func testDeadlineUsesTheWrittenDate() {
+        let cal = Calendar.current
+        let sent = cal.date(from: DateComponents(year: 2026, month: 12, day: 18))!
+        let events = EventSuggester.refine([], subject: "Season", text: "Registration fees are due by January 4.", sent: sent)
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(cal.dateComponents([.year, .month, .day], from: events[0].start), DateComponents(year: 2027, month: 1, day: 4))
+        XCTAssertEqual(events[0].title, "Registration fees")
+    }
+
+    func testContactsDedupeKeepsNewestCopy() {
+        let old = ContactRef(accountID: "a@x.com", person: GPerson(resourceName: "people/c1", etag: "old"))
+        let other = ContactRef(accountID: "a@x.com", person: GPerson(resourceName: "people/c2", etag: "E"))
+        let newer = ContactRef(accountID: "a@x.com", person: GPerson(resourceName: "people/c1", etag: "new"))
+        let sameIDOtherAccount = ContactRef(accountID: "b@x.com", person: GPerson(resourceName: "people/c1", etag: "B"))
+        let unique = ContactsModel.unique([old, other, old, newer, sameIDOtherAccount, other])
+        XCTAssertEqual(unique.map(\.id), ["a@x.com|people/c1", "b@x.com|people/c1", "a@x.com|people/c2"])
+        XCTAssertEqual(unique.first?.person.etag, "new")
+    }
+}

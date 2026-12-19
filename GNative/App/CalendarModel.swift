@@ -536,6 +536,33 @@ final class CalendarModel {
         editing = EventDraft(calendarKey: key, start: allDay ? cal.startOfDay(for: begin) : begin, end: end, isAllDay: allDay)
     }
 
+    /// Adds events found in a message to one calendar. Returns how many were added; stops at the
+    /// first failure (its error is in `errorMessage`).
+    func add(_ suggestions: [SuggestedEvent], to calendarKey: String, notes: String) async -> Int {
+        var added = 0
+        for s in suggestions {
+            var draft = EventDraft(calendarKey: calendarKey, start: s.start, end: s.end, isAllDay: s.isAllDay)
+            draft.title = s.title
+            draft.location = s.location
+            draft.notes = s.context.isEmpty ? notes : "\(s.context)\n\n\(notes)"
+            guard await save(draft) else { break }
+            added += 1
+        }
+        selectedEventID = nil
+        return added
+    }
+
+    /// Whether a loaded event already has this title on this day.
+    func hasEvent(titled title: String, on date: Date) -> Bool {
+        events.contains { cal.isDate($0.start, inSameDayAs: date) && $0.title.caseInsensitiveCompare(title) == .orderedSame }
+    }
+
+    /// Shows a day in Calendar.
+    func show(_ date: Date) {
+        focusDate = date
+        UserDefaults.standard.set(AppSection.calendar.rawValue, forKey: AppSection.storageKey)
+    }
+
     func edit(_ event: CalEvent) {
         editing = EventDraft(editing: event)
     }

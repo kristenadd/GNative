@@ -93,6 +93,8 @@ struct HTMLView: NSViewRepresentable {
     let html: String
     var allowRemoteContent: Bool
     var isPlainText = false
+    /// ⌘F in this message.
+    var find: MessageFind?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -104,6 +106,8 @@ struct HTMLView: NSViewRepresentable {
         view.navigationDelegate = context.coordinator
         view.setValue(false, forKey: "drawsBackground")
         view.allowsMagnification = true
+        find?.webView = view
+        context.coordinator.find = find
         return view
     }
 
@@ -127,6 +131,8 @@ struct HTMLView: NSViewRepresentable {
         blockquote.gmail_quote, blockquote[type=cite] { color: #555; }
         pre.gnative-text { white-space: pre-wrap; font: inherit; margin: 0; }
         img { max-width: 100%; height: auto; }
+        mark.gn-find { background: rgba(255, 221, 0, 0.55); color: inherit; border-radius: 2px; }
+        mark.gn-find.gn-cur { background: #ff9f0a; color: #000; }
         </style>
         """
         return "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\(csp)\(style)</head><body>\(html)</body></html>"
@@ -157,6 +163,11 @@ struct HTMLView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         var lastHTML: String?
+        weak var find: MessageFind?
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            MainActor.assumeIsolated { find?.pageLoaded() }
+        }
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             if action.navigationType == .linkActivated, let url = action.request.url {

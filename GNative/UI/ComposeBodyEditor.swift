@@ -112,6 +112,8 @@ struct ComposeBodyEditor: NSViewRepresentable {
         textView.isRichText = true
         textView.importsGraphics = false
         textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.drawsBackground = false
         textView.font = .systemFont(ofSize: 13)
         textView.typingAttributes = ComposeTextView.textAttributes

@@ -155,7 +155,9 @@ final class ContactsModel {
 
     var isDemo: Bool { mail?.isDemo ?? false }
 
+    /// Called each time the main window appears; the cache is read only the first time.
     func attach(_ mail: MailModel) {
+        guard self.mail !== mail else { return }
         self.mail = mail
         if !mail.isDemo { loadCaches() }
     }
@@ -268,6 +270,7 @@ final class ContactsModel {
                     if person.metadata?.deleted != true { contacts.append(ContactRef(accountID: id, person: person)) }
                 }
             }
+            if contacts.count != Set(contacts.map(\.id)).count { contacts = Self.unique(contacts) }
             syncTokens[id] = result.syncToken
             problems[id] = nil
             saveCache(for: id)
@@ -376,12 +379,20 @@ final class ContactsModel {
         cacheDirectory.appendingPathComponent(account.lowercased() + ".json")
     }
 
+    /// One entry per contact, keeping the last (newest) copy. Earlier versions could save a
+    /// cache with every contact repeated.
+    nonisolated static func unique(_ refs: [ContactRef]) -> [ContactRef] {
+        var seen = Set<String>()
+        return refs.reversed().filter { seen.insert($0.id).inserted }.reversed()
+    }
+
     private func loadCaches() {
         guard let mail else { return }
         for account in mail.accounts {
             guard let data = try? Data(contentsOf: Self.cacheURL(account.id)),
                   let cache = try? JSONDecoder().decode(Cache.self, from: data) else { continue }
-            contacts += cache.people.map { ContactRef(accountID: account.id, person: $0) }
+            contacts.removeAll { $0.accountID == account.id }
+            contacts += Self.unique(cache.people.map { ContactRef(accountID: account.id, person: $0) })
             groups[account.id] = cache.groups
             syncTokens[account.id] = cache.syncToken
         }
@@ -389,7 +400,7 @@ final class ContactsModel {
 
     private func saveCache(for account: String) {
         let cache = Cache(syncToken: syncTokens[account],
-                          people: contacts.filter { $0.accountID == account }.map(\.person),
+                          people: Self.unique(contacts.filter { $0.accountID == account }).map(\.person),
                           groups: groups[account] ?? [])
         let url = Self.cacheURL(account)
         Task.detached(priority: .utility) {

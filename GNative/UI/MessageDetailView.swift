@@ -26,11 +26,19 @@ struct MessageContentView: View {
     @State private var body_: MessageBody?
     @State private var error: String?
     @State private var showRemoteOnce = false
+    @State private var find = MessageFind()
 
     var body: some View {
         VStack(spacing: 0) {
             if let summary {
                 MessageHeaderView(summary: summary, messageBody: body_)
+                Divider()
+                if let body_ {
+                    MessageInsightsBar(messageKey: messageKey, summary: summary, messageBody: body_)
+                }
+            }
+            if find.isVisible {
+                FindBar(find: find)
                 Divider()
             }
             ZStack {
@@ -38,7 +46,8 @@ struct MessageContentView: View {
                     let isPlain = body_.html == nil
                     HTMLView(html: body_.html ?? HTMLView.html(fromPlainText: body_.text ?? ""),
                              allowRemoteContent: loadRemoteContent || showRemoteOnce,
-                             isPlainText: isPlain)
+                             isPlainText: isPlain,
+                             find: find)
                 } else if let error {
                     ContentUnavailableView("Couldn’t Load Message", systemImage: "exclamationmark.triangle", description: Text(error))
                 } else {
@@ -63,6 +72,7 @@ struct MessageContentView: View {
             }
         }
         .background(Color(nsColor: .textBackgroundColor))
+        .focusedSceneValue(\.messageFind, find)
         .task(id: messageKey) { await load() }
         .onChange(of: model.messages) {
             if let fresh = model.message(messageKey) { summary = fresh }
